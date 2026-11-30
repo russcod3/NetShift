@@ -82,7 +82,7 @@ fun NetShiftNavHost(viewModel: AppViewModel, container: AppContainer,
                     onCompare = { navController.navigate("compare") },
                     onTest = { navController.navigate("test") })
             }
-            composable("handoffs") { HandoffLogScreen(handoffs) }
+            composable("handoffs") { HandoffLogScreen(handoffs, container.handoffTrackingController.state) }
             composable("compare") { CompareScreen(comparisons, onTest = { navController.navigate("test") }) }
             composable("results/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { resultEntry ->
                 val id = requireNotNull(resultEntry.arguments?.getString("id"))
