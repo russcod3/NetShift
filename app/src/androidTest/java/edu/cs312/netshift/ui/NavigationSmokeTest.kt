@@ -1,6 +1,7 @@
 package edu.cs312.netshift.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -16,7 +17,7 @@ import org.junit.runner.RunWith
 class NavigationSmokeTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun navigationShowsHonestEmptyStatesWithoutStartingTraffic() {
+    @Test fun navigationShowsHonestEmptyStatesWithoutStartingTrafficOrTracking() {
         if (compose.onAllNodesWithText("Get started").fetchSemanticsNodes().isNotEmpty()) {
             compose.onNodeWithText("Get started").performClick()
         }
@@ -30,7 +31,10 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Open comparisons").performClick()
         compose.onNodeWithText("No comparison yet").assertIsDisplayed()
         compose.onNodeWithText("Handoffs").performClick()
-        compose.onNodeWithText("Start tracking").assertIsNotEnabled()
+        // Never click Start here: that would start the foreground service on the test device.
+        compose.onNodeWithText("Start tracking").assertIsEnabled()
+        compose.onNodeWithText("Stop tracking").assertIsNotEnabled()
+        compose.onNodeWithText("Tracking off").assertIsDisplayed()
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Handoff log").assertIsDisplayed()
     }
