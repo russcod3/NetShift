@@ -6,8 +6,10 @@ import androidx.room.Room
 import edu.cs312.netshift.data.HandoffRepository
 import edu.cs312.netshift.data.TestRepository
 import edu.cs312.netshift.data.db.NetShiftDatabase
+import edu.cs312.netshift.measurement.HandoffTrackingController
 import edu.cs312.netshift.measurement.MeasurementEngine
 import edu.cs312.netshift.measurement.SystemMonotonicClock
+import edu.cs312.netshift.measurement.asStore
 import edu.cs312.netshift.platform.AndroidNetworkLeaseProvider
 import edu.cs312.netshift.platform.ConnectivityObserver
 import edu.cs312.netshift.platform.NetworkLeaseProvider
@@ -39,6 +41,15 @@ class AppContainer(context: Context) {
         leaseProvider = networkLeaseProvider,
         clock = SystemMonotonicClock(),
         scope = appScope,
+    )
+
+    /** The single user-started handoff tracking session; the foreground service and the UI both use it. */
+    val handoffTrackingController = HandoffTrackingController(
+        scope = appScope,
+        observeNetwork = connectivityObserver::observe,
+        store = handoffRepository.asStore(),
+        clock = SystemMonotonicClock(),
+        log = { message, error -> Log.w("NetShift", message, error) },
     )
 
     init {
