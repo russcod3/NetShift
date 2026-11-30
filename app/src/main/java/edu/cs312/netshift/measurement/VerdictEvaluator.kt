@@ -2,6 +2,7 @@ package edu.cs312.netshift.measurement
 
 import edu.cs312.netshift.model.MeasurementConfig
 import edu.cs312.netshift.model.QualityFlag
+import edu.cs312.netshift.model.StopReason
 import java.util.Locale
 
 /** Inputs copied from a completed measurement; this type has no Android or Room dependency. */
@@ -17,6 +18,9 @@ data class VerdictInput(
     val downloadBodyDurationMs: Double?,
     val downloadMbps: Double?,
     val qualityFlags: Set<String> = emptySet(),
+    val downloadBytes: Long = 0,
+    val downloadWallDurationMs: Long? = null,
+    val downloadStopReason: String? = null,
 )
 
 enum class ActivityType(val key: String, val label: String, val uploadNotTested: Boolean = false) {
@@ -41,11 +45,12 @@ data class ActivityVerdict(
 data class VerdictSet(
     val rulesVersion: Int,
     val activities: List<ActivityVerdict>,
+    val confidenceNote: String? = null,
 )
 
 /** Versioned classroom heuristics. They are not provider service guarantees or end-to-end app tests. */
 object VerdictRules {
-    const val VERSION = 1
+    const val VERSION = 2
 
     // Download Mbps minimum, median HTTP RTT ms maximum, HTTP jitter ms maximum, failed probes maximum.
     internal data class Limits(
@@ -89,14 +94,20 @@ object VerdictRules {
 object VerdictEvaluator {
     fun evaluate(input: VerdictInput): VerdictSet {
         val unknownReason = insufficientDataReason(input)
+        val conservativeSpeed = cappedShortDownloadMbps(input)
+        val qualifiedInput = conservativeSpeed?.let { input.copy(downloadMbps = it) } ?: input
+        val confidenceNote = if (unknownReason == null && conservativeSpeed != null)
+            "Brief download sample. Support is estimated using the full transfer time with a one-second minimum; " +
+                "the displayed speed has limited precision." else null
         val verdicts = VerdictRules.activities.map { rule ->
             if (unknownReason != null) {
                 verdict(rule.activity, VerdictLevel.UNKNOWN, null, unknownReason)
             } else {
-                evaluateActivity(input, rule)
+                val result = evaluateActivity(qualifiedInput, rule)
+                if (confidenceNote != null) result.copy(summary = "${result.summary} $confidenceNote") else result
             }
         }
-        return VerdictSet(VerdictRules.VERSION, verdicts)
+        return VerdictSet(VerdictRules.VERSION, verdicts, confidenceNote)
     }
 
     private fun insufficientDataReason(input: VerdictInput): String? {
@@ -118,13 +129,33 @@ object VerdictEvaluator {
         }
         if (input.jitterPairCount > input.probeCountSucceeded - 1) return "The probe-pair count was inconsistent."
         val duration = input.downloadBodyDurationMs
-        if (QualityFlag.SHORT_DOWNLOAD in input.qualityFlags || duration == null ||
-            !duration.isFinite() || duration < MeasurementConfig.MIN_DOWNLOAD_BODY_MS
-        ) return "The download sample was shorter than one second."
+        if (duration == null || !duration.isFinite() || duration <= 0.0)
+            return "The download timing was unavailable."
+        if ((QualityFlag.SHORT_DOWNLOAD in input.qualityFlags || duration < MeasurementConfig.MIN_DOWNLOAD_BODY_MS) &&
+            cappedShortDownloadMbps(input) == null
+        ) return "The download sample was shorter than one second and did not contain a verified full 18 MB transfer."
         if (!input.latencyMedianMs.isValidMetric() || !input.jitterMs.isValidMetric() ||
             !input.downloadMbps.isValidMetric()
         ) return "One or more required measurements were unavailable."
         return null
+    }
+
+    /**
+     * A fast full-cap transfer can still support coarse activity thresholds. Use total request time,
+     * floored at one second, to avoid treating a brief burst as sustained link capacity. The exact
+     * speed stays flagged SHORT_DOWNLOAD and remains ineligible for automatic speed comparisons.
+     */
+    private fun cappedShortDownloadMbps(input: VerdictInput): Double? {
+        val bodyMs = input.downloadBodyDurationMs ?: return null
+        val wallMs = input.downloadWallDurationMs ?: return null
+        val speed = input.downloadMbps ?: return null
+        if (!bodyMs.isFinite() || bodyMs <= 0 || bodyMs >= MeasurementConfig.MIN_DOWNLOAD_BODY_MS ||
+            wallMs <= 0 || !speed.isFinite() || speed <= 0 ||
+            input.downloadBytes != MeasurementConfig.DOWNLOAD_BYTES || input.downloadStopReason != StopReason.BYTE_LIMIT
+        ) return null
+        val conservative = MetricCalculator.downloadMbps(input.downloadBytes,
+            maxOf(wallMs.toDouble(), bodyMs, MeasurementConfig.MIN_DOWNLOAD_BODY_MS)) ?: return null
+        return minOf(speed, conservative)
     }
 
     private fun evaluateActivity(

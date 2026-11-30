@@ -33,6 +33,9 @@ data class TestUiState(
     val isRetryingSave: Boolean = false,
     val showDataConfirmation: Boolean = false,
     val message: String? = null,
+    val testedTransport: TestTransport = TestTransport.WIFI,
+    val testedLocationName: String = "",
+    val showCompletionDialog: Boolean = false,
 ) {
     val isRunning: Boolean get() = isStarting || measurement.isRunning
 }
@@ -56,7 +59,10 @@ class TestViewModel(
             engineState.collect { measurement ->
                 _uiState.update { current ->
                     if (measurement.testId != null && current.measurement.testId == measurement.testId) {
-                        current.copy(measurement = measurement, isStarting = false)
+                        current.copy(measurement = measurement, isStarting = false,
+                            showCompletionDialog = current.showCompletionDialog ||
+                                (measurement.phase == MeasurementPhase.COMPLETE &&
+                                    current.measurement.phase != MeasurementPhase.COMPLETE))
                     } else current
                 }
             }
@@ -87,6 +93,8 @@ class TestViewModel(
 
     fun dismissDataConfirmation() = _uiState.update { it.copy(showDataConfirmation = false) }
 
+    fun dismissCompletionDialog() = _uiState.update { it.copy(showCompletionDialog = false) }
+
     fun confirmStart() {
         _uiState.update { it.copy(showDataConfirmation = false) }
         startConfirmed()
@@ -96,7 +104,9 @@ class TestViewModel(
         val current = _uiState.value
         if (current.isRunning || current.locationName.isBlank()) return
         _uiState.update {
-            it.copy(isStarting = true, result = null, message = null, measurement = MeasurementState())
+            it.copy(isStarting = true, result = null, message = null, measurement = MeasurementState(),
+                testedTransport = current.selectedTransport, testedLocationName = current.locationName.trim(),
+                showCompletionDialog = false)
         }
         viewModelScope.launch {
             try {
@@ -104,7 +114,8 @@ class TestViewModel(
                 is StartResult.Started -> {
                     val initialState = engineState.value.takeIf { it.testId == started.testId }
                         ?: MeasurementState(phase = MeasurementPhase.ACQUIRING, testId = started.testId)
-                    _uiState.update { it.copy(measurement = initialState, isStarting = false) }
+                    _uiState.update { it.copy(measurement = initialState, isStarting = false,
+                        showCompletionDialog = initialState.phase == MeasurementPhase.COMPLETE) }
                     launch {
                         observeResult(started.testId).collect { row ->
                             _uiState.update { state -> if (state.measurement.testId == started.testId) state.copy(result = row) else state }

@@ -10,11 +10,21 @@ Implemented
 - One shared 1536 x 1024 transparent texture atlas (approximately 2 MB compressed) used by the native Compose canvas rig.
 - Bottom navigation with sampled Riff 32 stretch/overshoot, animated foreground contrast, and large-text sizing.
 - History cards with actual saved metrics; rounded comparison prompt; real comparison charts using TestRepository.observeComparisons().
-- Stage meter uses actual completed probe counts or downloaded bytes. Acquisition/warm-up/saving have indeterminate progress.
+- Testing dashboard has a download speedometer, live HTTP response time/jitter/check cards, connection/server metadata and a persistent Cancel action. The gauge expands its scale above 100 Mbps. Large text stacks the cards vertically.
+- A moving pointer follows the measured Mbps. The final meter and its readings remain visible after completion, cancellation or failure; completion stops the progress animation. Settings for another test do not relabel the previous measurement.
+- Successful completion shows an Okay-dismissed popup once per run. The persistent bottom action changes to Test again after testing, starts a new run with the selected settings and still requires mobile/metered confirmation. Failed, partial and cancelled runs do not announce success.
+- The completion popup uses Riff 23's original 100-piece confetti burst, violet/gold disc, check reveal and shock rings. It plays once and holds success; system-disabled animations use a static check. Native assets preload during testing. Sources and import scripts are in design/confetti/.
+- Actual Wi-Fi/mobile default-network changes show an Okay-dismissed dialog. Startup and repeated metadata updates do not trigger a dialog.
+- Every bottom-tab tap opens its main view and resets transient display state while retaining the test ViewModel and its measurement.
+- Welcome appears on every launch/return. The first-run Get started action is persisted; later welcomes continue automatically after 1.6 seconds and keep the current tab underneath.
+- Verdict rules v2 support a conservative estimate for verified full-cap short downloads, with a visible confidence note. Older saved results use their original evidence when displayed under the new rules; stored measurements are unchanged.
+- Live download speed uses the cumulative received bytes and response-body reading duration from the measurement engine; readings remain provisional until completion. Stage progress still uses completed checks or received bytes, with indeterminate acquisition/warm-up/saving.
 - Animated result values and expandable activity verdicts.
 - Sticky Get started and Start/Cancel actions; native scrolling; system animation-scale support.
 
 References and adaptations
+- Riff 23 Confetti Burst: https://www.figma.com/design/k73lIwiJuXYlwX5hZe42zV/NetShift?node-id=8-13039 . Native popup plays the completion portion once, preserving the exported keyframes and holding the success state instead of the demo loop reset.
+- Speed-test dashboard reference supplied by the user: https://internetspeedtest.net/result/MzAxNTQ= . Adapted to NetShift's HTTP measurements and mobile layout; HTTP-check results occupy the upload card's role.
 - Figma: https://www.figma.com/design/k73lIwiJuXYlwX5hZe42zV/NetShift
 - Riff 32: node 1:1949. The first 1133 ms transition's sampled geometry is in RiffMotion.kt. User selection drives it instead of the reference's automatic 6-second slideshow.
 - Riff 40: node 2:6982. Native circular reveal uses an old-frame overlay and the reference's approximately 1200 ms wipe.
@@ -34,14 +44,15 @@ Mascot provenance
 
 Verification
 - Debug APK and instrumented-test APK compiled successfully.
-- 69 JVM tests and 15 API 35 emulator tests passed. Lint: 0 errors, 33 warnings.
+- Latest verification: 87 JVM tests and 14 API 35 UI/navigation tests passed. Lint: 0 errors, 35 warnings.
+- Current dashboard and connection-dialog preview captures are in build/ui-review; the UI check output is build/ui-checks.log.
 - Native app captures cover welcome, light/dark themes, Live, Test, History, the launcher icon and 200% font size on a compact 360 dp-wide screen.
 - Theme switching was checked with Android animations disabled; emulator animation settings were restored afterward.
 - Visually checked two distinct wave extremes with animations enabled at 1x. Both arms, both legs, the neck and tail remain connected. The complete near-side arm is drawn in front of the torso.
 - A six-second native welcome-animation preview is saved as shifty-wave.mp4 in the accompanying NetShift-ui-review artifact folder.
 - APK signature retains the original local debug certificate; package/version remain edu.cs312.netshift / 0.1.0.
 - Final APK: app/build/outputs/apk/debug/app-debug.apk
-- SHA-256: 783C651E8D90B4A93883CFDD6AC3B6679138D8F77CE064B2D11A1A97CAE4D1B4
+- SHA-256: E47C04F4F2595B62B6075584EE909CC1E0D4100858436DEAAE72FEAEF3538E00
 
 Review on your phone
 1. Review Shifty's appearance, the mint/gold color meanings, and the waving/tail motion.
@@ -52,7 +63,7 @@ Review on your phone
 6. Review the new face icon in your phone's launcher, including its themed-icon setting if available.
 
 Scope
-- Measurement algorithms, limits and verdict thresholds are unchanged.
+- Measurement algorithms, traffic limits and activity tier thresholds are unchanged. Verdict eligibility now allows a qualified full-cap short-download estimate under version 2; automatic speed-comparison eligibility is unchanged.
 - Both original launcher entries are preserved. Open NetShift for the new UI; the separate NetShift DEBUG entry remains a development tool.
 - Handoff tracking remains unavailable until its backend/service is implemented. Its UI does not imply that tracking is active.
 - Source and artwork are maintained on enhanced-ui. Generated APKs, emulator state and local build caches remain outside version control.

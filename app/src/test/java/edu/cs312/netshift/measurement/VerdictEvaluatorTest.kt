@@ -1,6 +1,7 @@
 package edu.cs312.netshift.measurement
 
 import edu.cs312.netshift.model.QualityFlag
+import edu.cs312.netshift.model.StopReason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -159,12 +160,63 @@ class VerdictEvaluatorTest {
     @Test fun eachActivityHasAPlainSummaryAndGoodResultsIdentifyLimitingMetricAsNone() {
         val results = VerdictEvaluator.evaluate(reliable(Limits(10.0, 10.0, 1.0, 0)))
         assertEquals(4, results.activities.size)
-        assertEquals(1, results.rulesVersion)
+        assertEquals(2, results.rulesVersion)
         results.activities.forEach {
             assertEquals(VerdictLevel.GOOD, it.level)
             assertNull(it.limitingMetric)
             assertNotNull(it.summary)
             assertTrue(it.summary.isNotBlank())
         }
+    }
+
+    private fun fastComplete() = reliable(Limits(576.0, 25.0, 4.0, 0)).copy(
+        downloadBodyDurationMs = 250.0, downloadBytes = 18_000_000,
+        downloadWallDurationMs = 400, downloadStopReason = StopReason.BYTE_LIMIT,
+        qualityFlags = setOf(QualityFlag.SHORT_DOWNLOAD),
+    )
+
+    @Test fun fourCompleteTestsStayUsefulWhenThreeHitTheDataCapInUnderOneSecond() {
+        listOf(200.0, 450.0, 800.0, 1_200.0).forEach { duration ->
+            val result = VerdictEvaluator.evaluate(fastComplete().copy(
+                downloadBodyDurationMs = duration,
+                downloadWallDurationMs = duration.toLong() + 150,
+                downloadMbps = 144_000.0 / duration,
+                qualityFlags = if (duration < 1_000) setOf(QualityFlag.SHORT_DOWNLOAD) else emptySet(),
+            ))
+            assertTrue("Sample duration $duration", result.activities.all { it.level == VerdictLevel.GOOD })
+            assertEquals(duration < 1_000, result.confidenceNote != null)
+        }
+    }
+
+    @Test fun fullCapEstimateIncludesRequestTimeInsteadOfUsingTheBurstSpeed() {
+        val result = VerdictEvaluator.evaluate(fastComplete().copy(downloadWallDurationMs = 40_000))
+        assertEquals(VerdictLevel.FAIR, result.activities.single { it.activity == ActivityType.HD_STREAMING }.level)
+        assertNotNull(result.confidenceNote)
+    }
+
+    @Test fun aFastTransferCannotBypassMissingEvidenceOrOtherQualityFailures() {
+        val fast = fastComplete()
+        listOf(
+            fast.copy(downloadBytes = 17_999_999),
+            fast.copy(downloadStopReason = StopReason.EOF),
+            fast.copy(downloadWallDurationMs = null),
+            fast.copy(downloadWallDurationMs = 0),
+            fast.copy(downloadBodyDurationMs = 0.0),
+            fast.copy(downloadBodyDurationMs = Double.NaN),
+            fast.copy(completed = false),
+            fast.copy(probeCountSucceeded = 15, probeCountFailed = 5),
+            fast.copy(jitterPairCount = 9),
+            fast.copy(qualityFlags = setOf(QualityFlag.ENDPOINT_ERROR)),
+            fast.copy(qualityFlags = setOf(QualityFlag.SPARSE_PROBES)),
+        ).forEach { input ->
+            assertTrue(VerdictEvaluator.evaluate(input).activities.all { it.level == VerdictLevel.UNKNOWN })
+        }
+    }
+
+    @Test fun aFastCapStillReportsPoorLatencyAndPreservesItsConfidenceNoteInJson() {
+        val result = VerdictEvaluator.evaluate(fastComplete().copy(latencyMedianMs = 600.0))
+        assertEquals(VerdictLevel.POOR, result.activities.single { it.activity == ActivityType.ONLINE_GAMING }.level)
+        val roundTrip = MeasurementJson.parseActivityVerdicts(MeasurementJson.activityVerdicts(result))!!
+        assertEquals(result, roundTrip)
     }
 }

@@ -33,7 +33,7 @@ class DownloadRunner(private val clock: MonotonicClock) {
         deadlineNs: Long,
         counter: PayloadCounter,
         maxRequestBytes: Long = bytesRequested,
-        onProgress: (Long) -> Unit = {},
+        onProgress: (bytes: Long, bodyDurationMs: Double) -> Unit = { _, _ -> },
     ): DownloadResult {
         require(bytesRequested >= 0 && maxRequestBytes > 0)
         val callStartNs = clock.nowNs()
@@ -107,7 +107,7 @@ class DownloadRunner(private val clock: MonotonicClock) {
                     requestBodyDurationNs += now - lastReadNs
                     lastReadNs = now
                     if (counter.add(n.toLong()) > counter.ceiling) { stop = StopReason.BYTE_LIMIT; break }
-                    onProgress(bytes)
+                    onProgress(bytes, (bodyDurationNs + requestBodyDurationNs) / 1_000_000.0)
                     if (now >= limitNs) { stop = StopReason.TIME_LIMIT; break }
                 }
                 }

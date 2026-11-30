@@ -204,7 +204,14 @@ class MeasurementEngine(
             ) { record ->
                 record.diagnostic?.let { _lastDiagnostics.value = it }
                 run.addRecord(record)
-                update(run) { it.copy(probesAttempted = run.attempted()) }
+                val live = MetricCalculator.calculate(run.samples())
+                update(run) { it.copy(
+                    probesAttempted = live.attempted,
+                    probesSucceeded = live.succeeded,
+                    latencyMedianMs = live.latencyMedianMs,
+                    jitterMs = live.jitterMs,
+                    probeLossPercent = live.probeLossPercent,
+                ) }
             }
         } catch (e: EndpointException) {
             recordDebugFailure("PROBING", e.requestLabel ?: "probe", e, e.httpStatus)
@@ -237,6 +244,7 @@ class MeasurementEngine(
 
         // 4. Sequential capped download requests; each object stays below the observed accepted size.
         setPhase(run, MeasurementPhase.DOWNLOADING)
+        var lastSpeedUpdateNs = clock.nowNs()
         val download = downloadRunner.run(
             client = client,
             endpoint = profile.endpoint,
@@ -245,9 +253,16 @@ class MeasurementEngine(
             planTimeoutMs = profile.downloadTimeoutMs,
             deadlineNs = run.deadlineNs - profile.finalizeAllowanceMs * 1_000_000L,
             counter = run.counter,
-        ) { bytes ->
+        ) { bytes, bodyDurationMs ->
             run.mutate { it.copy(downloadBytes = bytes) }
-            update(run) { it.copy(downloadBytes = bytes) }
+            val now = clock.nowNs()
+            if (now - lastSpeedUpdateNs >= 100_000_000L) {
+                lastSpeedUpdateNs = now
+                update(run) { it.copy(
+                    downloadBytes = bytes,
+                    downloadMbps = MetricCalculator.downloadMbps(bytes, bodyDurationMs),
+                ) }
+            }
         }
         download.diagnostics?.let { _lastDiagnostics.value = it }
         val mbps = MetricCalculator.downloadMbps(download.bytes, download.bodyDurationMs ?: 0.0)
@@ -260,6 +275,7 @@ class MeasurementEngine(
                 downloadStopReason = download.stopReason,
             )
         }
+        update(run) { it.copy(downloadBytes = download.bytes, downloadMbps = mbps) }
         if ((download.bodyDurationMs ?: 0.0) < MeasurementConfig.MIN_DOWNLOAD_BODY_MS) {
             run.addFlag(QualityFlag.SHORT_DOWNLOAD)
         }
@@ -317,6 +333,11 @@ class MeasurementEngine(
             downloadBytes = entity.downloadBytes,
             failureReason = failureReason,
             saveError = if (saved == false) FailureReason.SAVE_FAILED else null,
+            probesSucceeded = entity.probeCountSucceeded,
+            latencyMedianMs = entity.latencyMedianMs,
+            jitterMs = entity.jitterMs,
+            probeLossPercent = entity.probeLossPercent,
+            downloadMbps = entity.downloadMbps,
         )
         gate.unlock()
         if (publishFirst && !trySave(entity)) {
@@ -469,6 +490,9 @@ private class Run(
                     downloadBodyDurationMs = entity.downloadBodyDurationMs,
                     downloadMbps = entity.downloadMbps,
                     qualityFlags = finalFlags,
+                    downloadBytes = entity.downloadBytes,
+                    downloadWallDurationMs = entity.downloadWallDurationMs,
+                    downloadStopReason = entity.downloadStopReason,
                 ),
             )
             entity.copy(

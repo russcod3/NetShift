@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,7 @@ private val destinations = listOf(
 fun NetShiftNavHost(viewModel: AppViewModel, container: AppContainer,
     dark: Boolean = true, themeEnabled: Boolean = true, onThemeToggle: () -> Unit = {}) {
     val navController = rememberNavController()
+    var tabResets by rememberSaveable { mutableStateOf(intArrayOf(0, 0, 0, 0)) }
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val network by viewModel.network.collectAsStateWithLifecycle()
@@ -58,10 +60,20 @@ fun NetShiftNavHost(viewModel: AppViewModel, container: AppContainer,
         },
         bottomBar = {
             GooeyNavigation(destinations, selected) { destination ->
-                navController.navigate(destination.route) {
-                    popUpTo("live") { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
+                val index = destinations.indexOf(destination)
+                tabResets = tabResets.copyOf().also { it[index]++ }
+                if (index == selected) {
+                    if (route != destination.route && !navController.popBackStack(destination.route, false)) {
+                        navController.navigate(destination.route) { launchSingleTop = true }
+                    }
+                } else {
+                    navController.navigate(destination.route) {
+                        popUpTo("live") { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                    // A restored tab may include a result/detail route. A tab tap opens its root.
+                    navController.popBackStack(destination.route, false)
                 }
             }
         },
@@ -71,18 +83,22 @@ fun NetShiftNavHost(viewModel: AppViewModel, container: AppContainer,
             exitTransition = { fadeOut(tween(180)) },
             popEnterTransition = { fadeIn(tween(330)) },
             popExitTransition = { fadeOut(tween(180)) }) {
-            composable("live") { LiveScreen(network) }
+            composable("live") { key(tabResets[0]) { LiveScreen(network) } }
             composable("test") {
                 val vm: TestViewModel = viewModel(factory = TestViewModel.factory(container, viewModel.network))
-                TestScreen(vm)
+                key(tabResets[1]) { TestScreen(vm) }
             }
             composable("history") {
-                HistoryScreen(tests, comparisons.size,
+                key(tabResets[2]) { HistoryScreen(tests, comparisons.size,
                     onResult = { navController.navigate("results/$it") },
                     onCompare = { navController.navigate("compare") },
-                    onTest = { navController.navigate("test") })
+                    onTest = { navController.navigate("test") }) }
             }
-            composable("handoffs") { HandoffLogScreen(handoffs, container.handoffTrackingController.state) }
+            composable("handoffs") {
+                key(tabResets[3]) {
+                    HandoffLogScreen(handoffs, container.handoffTrackingController.state)
+                }
+            }
             composable("compare") { CompareScreen(comparisons, onTest = { navController.navigate("test") }) }
             composable("results/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { resultEntry ->
                 val id = requireNotNull(resultEntry.arguments?.getString("id"))

@@ -23,6 +23,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -92,12 +93,16 @@ class MeasurementEngineTest {
         assertEquals(0.0, row.probeLossPercent!!, 0.0)
         assertNotNull(row.latencyMedianMs)
         assertNotNull(row.downloadMbps)
+        assertEquals(row.latencyMedianMs, state.latencyMedianMs)
+        assertEquals(row.jitterMs, state.jitterMs)
+        assertEquals(row.downloadMbps, state.downloadMbps)
+        assertEquals(row.probeCountSucceeded, state.probesSucceeded)
         assertEquals(200_000L, row.downloadBytes)
         assertTrue(row.qualityFlagsJson.contains("SHORT_DOWNLOAD"))
         assertTrue(row.probeSamplesJson.contains("\"ok\":true"))
-        assertEquals(1, row.verdictRulesVersion)
+        assertEquals(2, row.verdictRulesVersion)
         val verdictJson = JSONObject(row.activityVerdictsJson)
-        assertEquals(1, verdictJson.getInt("version"))
+        assertEquals(2, verdictJson.getInt("version"))
         assertEquals(4, verdictJson.getJSONArray("activities").length())
         assertEquals(
             "UNKNOWN",
@@ -105,6 +110,35 @@ class MeasurementEngineTest {
         ) // the short download prevents a confident activity verdict
         // 1 untimed warm-up + 20 timed probes + 1 download; the warm-up is not a sample.
         assertEquals(22, server.requestCount)
+    }
+
+    @Test fun liveMetricsArriveDuringProbingAndDownloading() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val bytes = request.requestUrl!!.queryParameter("bytes")!!.toInt()
+                val response = MockResponse().setBody(Buffer().write(ByteArray(bytes)))
+                return if (bytes > 1) response.throttleBody(25_000, 100, TimeUnit.MILLISECONDS) else response
+            }
+        }
+        val engine = engine(acquired(), profile(slotMs = 30))
+        val id = engine.startOk()
+        val probing = withTimeout(10_000) { engine.state.first {
+            it.phase == MeasurementPhase.PROBING && it.probesAttempted >= 2
+        } }
+        assertEquals(probing.probesAttempted, probing.probesSucceeded)
+        assertNotNull(probing.latencyMedianMs)
+        assertNotNull(probing.jitterMs)
+        assertNull(probing.probeLossPercent)
+        assertNull(probing.downloadMbps)
+        val downloading = withTimeout(10_000) { engine.state.first {
+            it.phase == MeasurementPhase.DOWNLOADING && it.downloadMbps != null
+        } }
+        assertEquals(20, downloading.probesSucceeded)
+        assertEquals(0.0, downloading.probeLossPercent!!, 0.0)
+        assertTrue(downloading.downloadBytes > 0)
+        assertTrue(downloading.downloadMbps!!.isFinite() && downloading.downloadMbps > 0)
+        engine.cancel()
+        assertEquals(MeasurementPhase.CANCELLED, engine.awaitTerminal(id).phase)
     }
 
     @Test fun endpointErrorFailsTheRunWithoutHeadlineMetrics() = runBlocking {

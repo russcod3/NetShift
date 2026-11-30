@@ -17,6 +17,12 @@ data class MeasurementState(
     val failureReason: String? = null,
     /** Non-null when the final row could not be written; call MeasurementEngine.retryUnsaved(). */
     val saveError: String? = null,
+    val probesSucceeded: Int = 0,
+    val latencyMedianMs: Double? = null,
+    val jitterMs: Double? = null,
+    val probeLossPercent: Double? = null,
+    /** Running average over received response bodies; provisional until the test finishes. */
+    val downloadMbps: Double? = null,
 ) {
     val isTerminal: Boolean
         get() = phase == MeasurementPhase.COMPLETE || phase == MeasurementPhase.PARTIAL ||
