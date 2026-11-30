@@ -46,6 +46,7 @@ class DownloadRunnerTest {
 
     @Test fun splitsCombinedTargetIntoSequentialRequestsNoLargerThanConfiguredLimit() {
         val requestedSizes = mutableListOf<Long>()
+        val progress = mutableListOf<Pair<Long, Double>>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val size = request.requestUrl!!.queryParameter("bytes")!!.toLong()
@@ -59,11 +60,17 @@ class DownloadRunnerTest {
                 maxRequestBytes = 9_000_000, planTimeoutMs = 10_000,
                 deadlineNs = SystemNanoClock.nowNs() + 30_000_000_000L,
                 counter = PayloadCounter(18_000_021),
+                onProgress = { bytes, durationMs -> progress += bytes to durationMs },
             )
         }
         assertEquals(listOf(9_000_000L, 9_000_000L), requestedSizes)
         assertEquals(18_000_000L, result.bytes)
         assertEquals(StopReason.BYTE_LIMIT, result.stopReason)
+        assertEquals(result.bytes, progress.last().first)
+        assertEquals(result.bodyDurationMs!!, progress.last().second, 0.0001)
+        assertTrue(progress.zipWithNext().all { (previous, current) ->
+            current.first > previous.first && current.second >= previous.second
+        })
     }
 
     @Test fun stopsExactlyAtTheRequestedByteCount() {

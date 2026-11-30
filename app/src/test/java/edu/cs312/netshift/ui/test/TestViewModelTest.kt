@@ -62,6 +62,8 @@ class TestViewModelTest {
         assertEquals(1, starts)
         assertEquals(TestTransport.CELLULAR, selected)
         assertEquals("mobile-1", vm.uiState.value.measurement.testId)
+        assertEquals(TestTransport.CELLULAR, vm.uiState.value.testedTransport)
+        assertEquals("School", vm.uiState.value.testedLocationName)
         vm.viewModelScope.cancel()
     }
 
@@ -106,13 +108,79 @@ class TestViewModelTest {
         vm.viewModelScope.cancel()
     }
 
+    @Test fun completionIsAnnouncedOncePerRunAndCanBeDismissed() = runTest(dispatcher) {
+        val engine = MutableStateFlow(MeasurementState())
+        var starts = 0
+        val vm = viewModel(engine = engine, start = { _, _ ->
+            val id = "run-${++starts}"
+            engine.value = MeasurementState(phase = MeasurementPhase.ACQUIRING, testId = id)
+            StartResult.Started(id)
+        })
+        advanceUntilIdle()
+        vm.updateLocation("Home")
+        vm.requestStart()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.showCompletionDialog)
+
+        engine.value = engine.value.copy(phase = MeasurementPhase.COMPLETE)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showCompletionDialog)
+        vm.dismissCompletionDialog()
+        engine.value = engine.value.copy(saveError = "SAVE_FAILED")
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.showCompletionDialog)
+        assertEquals(MeasurementPhase.COMPLETE, vm.uiState.value.measurement.phase)
+
+        vm.requestStart()
+        advanceUntilIdle()
+        assertEquals(2, starts)
+        assertFalse(vm.uiState.value.showCompletionDialog)
+        engine.value = engine.value.copy(phase = MeasurementPhase.COMPLETE)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showCompletionDialog)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test fun aRunThatCompletesBeforeStartReturnsStillShowsTheCompletionDialog() = runTest(dispatcher) {
+        val engine = MutableStateFlow(MeasurementState())
+        val vm = viewModel(engine = engine, start = { _, _ ->
+            engine.value = MeasurementState(phase = MeasurementPhase.COMPLETE, testId = "fast")
+            StartResult.Started("fast")
+        })
+        advanceUntilIdle()
+        vm.updateLocation("Home")
+        vm.requestStart()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.showCompletionDialog)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test fun unsuccessfulRunsDoNotShowASuccessDialog() = runTest(dispatcher) {
+        for (phase in listOf(MeasurementPhase.FAILED, MeasurementPhase.CANCELLED, MeasurementPhase.PARTIAL)) {
+            val engine = MutableStateFlow(MeasurementState())
+            val vm = viewModel(engine = engine, start = { _, _ ->
+                engine.value = MeasurementState(phase = MeasurementPhase.ACQUIRING, testId = phase.name)
+                StartResult.Started(phase.name)
+            })
+            advanceUntilIdle()
+            vm.updateLocation("Home")
+            vm.requestStart()
+            advanceUntilIdle()
+            engine.value = engine.value.copy(phase = phase)
+            advanceUntilIdle()
+            assertFalse(phase.name, vm.uiState.value.showCompletionDialog)
+            vm.viewModelScope.cancel()
+        }
+    }
+
     private fun viewModel(
         start: suspend (TestTransport, String) -> StartResult = { _, _ -> StartResult.Started("wifi-1") },
         cancel: () -> Unit = {},
         retry: suspend () -> Boolean = { true },
         network: MutableStateFlow<NetworkSnapshot> = MutableStateFlow(NetworkSnapshot(isMetered = false)),
+        engine: MutableStateFlow<MeasurementState> = MutableStateFlow(MeasurementState(phase = MeasurementPhase.IDLE)),
     ) = TestViewModel(
-        engineState = MutableStateFlow(MeasurementState(phase = MeasurementPhase.IDLE)),
+        engineState = engine,
         startMeasurement = start,
         cancelMeasurement = cancel,
         retrySave = retry,

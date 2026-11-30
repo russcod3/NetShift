@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,6 +22,7 @@ import edu.cs312.netshift.ui.history.HistoryScreen
 import edu.cs312.netshift.ui.results.CompareScreen
 import edu.cs312.netshift.ui.test.*
 import edu.cs312.netshift.ui.theme.NetShiftTheme
+import edu.cs312.netshift.ui.theme.LocalUiMotion
 import edu.cs312.netshift.ui.welcome.WelcomeScreen
 import edu.cs312.netshift.measurement.*
 import kotlinx.coroutines.flow.*
@@ -125,14 +129,166 @@ class UiFlowTest {
     }
     @Test fun meterShowsRealProbeCountsAndSemantics() {
         compose.setContent { NetShiftTheme(true) {
+            ScreenPage("Connection test", "Library") {
             NetworkTestMeter(MeasurementState(phase = MeasurementPhase.PROBING, probesAttempted = 7),
                 "Measuring response time", "7 of 20 HTTP checks completed.")
+            }
         } }
-        compose.onNodeWithText("7/20").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Download speed gauge").assertIsDisplayed()
+        screenshot("test-meter-dark")
+        compose.onNodeWithText("7/20").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Network test stage progress")
             .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo,
                 androidx.compose.ui.semantics.ProgressBarRangeInfo(.35f, 0f..1f)))
-        screenshot("test-meter-dark")
+    }
+    @Test fun runningDashboardShowsLiveReadingsAndKeepsCancelReachable() {
+        val engine = MutableStateFlow(MeasurementState())
+        var cancelled = false
+        var starts = 0
+        var dark by mutableStateOf(true)
+        var fontScale by mutableFloatStateOf(1f)
+        val live = MeasurementState(
+            phase = MeasurementPhase.DOWNLOADING, testId = "dashboard", probesAttempted = 20,
+            probesSucceeded = 20, latencyMedianMs = 42.0, jitterMs = 8.0,
+            probeLossPercent = 0.0, downloadBytes = 5_000_000, downloadMbps = 12.4,
+        )
+        val vm = TestViewModel(engine, { _, _ ->
+            starts++
+            val run = if (starts == 1) live else live.copy(testId = "dashboard-$starts")
+            engine.value = run
+            StartResult.Started(run.testId!!)
+        }, { cancelled = true }, { true }, { flowOf(null) },
+            MutableStateFlow(NetworkSnapshot(transport = NetworkTransport.WIFI, isValidated = true, isMetered = false)))
+        compose.setContent { NetShiftTheme(dark) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                TestScreen(vm)
+            }
+        } }
+        compose.onNodeWithText("Location name").performTextInput("Library")
+        compose.onNodeWithText("Start test").performClick()
+        compose.onNodeWithText("Location name").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Download speed gauge")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+                "12.4 megabits per second, live average"))
+        compose.onNodeWithText("Cancel test").assertIsDisplayed()
+        screenshot("test-dashboard-download-dark")
+        compose.onNodeWithText("42.0").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("8.0").assertIsDisplayed()
+        compose.onAllNodesWithText("20/20")[0].assertIsDisplayed()
+        compose.runOnIdle { engine.value = live.copy(downloadMbps = 275.0) }
+        compose.onNodeWithContentDescription("Download speed gauge")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+                "275.0 megabits per second, live average"))
+        compose.onNodeWithText("Test your connection").performScrollTo()
+        screenshot("test-dashboard-high-speed-dark")
+        compose.runOnIdle { dark = false; fontScale = 2f }
+        compose.onNodeWithText("Cancel test").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Download speed gauge").performScrollTo()
+        screenshot("test-dashboard-large-text-light")
+        compose.onNodeWithText("JITTER").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("8.0").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Cancel test").performClick()
+        compose.runOnIdle { assertTrue(cancelled) }
+        compose.runOnIdle {
+            dark = true
+            fontScale = 1f
+            engine.value = live.copy(phase = MeasurementPhase.COMPLETE, downloadBytes = 18_000_000, downloadMbps = 275.0)
+        }
+        compose.onNodeWithText("Okay").assertIsDisplayed()
+        screenshot("test-complete-dialog")
+        compose.onNodeWithText("Okay").performClick()
+        compose.onNodeWithText("Test again").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Network test stage progress").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Download speed gauge")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+                "275.0 megabits per second, measured average"))
+        compose.onNodeWithText("Test your connection").performScrollTo()
+        screenshot("test-dashboard-complete-dark")
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.onNodeWithText("TEST COMPLETE").assertIsDisplayed()
+        compose.onNodeWithText("Okay").assertDoesNotExist()
+        compose.runOnIdle {
+            vm.updateLocation("Elsewhere")
+            vm.selectTransport(TestTransport.CELLULAR)
+        }
+        compose.onNodeWithText("Library").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals("Library", vm.uiState.value.testedLocationName)
+            assertEquals(TestTransport.WIFI, vm.uiState.value.testedTransport)
+        }
+        compose.onNodeWithText("Test again").performClick()
+        compose.onNodeWithText("Use mobile data?").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, starts) }
+        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Cancel test").assertIsDisplayed()
+        compose.onNodeWithText("TEST COMPLETE").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(2, starts)
+            assertEquals("Elsewhere", vm.uiState.value.testedLocationName)
+            assertEquals(TestTransport.CELLULAR, vm.uiState.value.testedTransport)
+        }
+    }
+
+    @Test fun connectionChangePopupsDescribeBothTransportsAndCloseWithOkay() {
+        var transport by mutableStateOf<NetworkTransport?>(NetworkTransport.CELLULAR)
+        compose.setContent { NetShiftTheme(true) {
+            transport?.let { ConnectionChangeDialog(it) { transport = null } }
+        } }
+        compose.onNodeWithText("Switched to mobile data").assertIsDisplayed()
+        screenshot("connection-change-mobile")
+        compose.onNodeWithText("Okay").performClick()
+        compose.onNodeWithText("Switched to mobile data").assertDoesNotExist()
+        compose.runOnIdle { transport = NetworkTransport.WIFI }
+        compose.onNodeWithText("Switched to Wi-Fi").assertIsDisplayed()
+        compose.onNodeWithText("Okay").performClick()
+        compose.onNodeWithText("Switched to Wi-Fi").assertDoesNotExist()
+    }
+
+    @Test fun completionConfettiMovesOnceAndSupportsDisabledAnimations() {
+        compose.mainClock.autoAdvance = false
+        var visible by mutableStateOf(true)
+        var motion by mutableStateOf(true)
+        compose.setContent { NetShiftTheme(true) {
+            CompositionLocalProvider(LocalUiMotion provides motion) {
+                if (visible) TestCompleteDialog(false) { visible = false }
+            }
+        } }
+        fun awaitArtwork() {
+            compose.waitUntil(10_000) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodesWithTag("completion-celebration").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(32)
+        }
+        awaitArtwork()
+        compose.mainClock.advanceTimeBy(200)
+        val early = compose.onNodeWithTag("completion-celebration").captureToImage().asAndroidBitmap()
+        screenshot("confetti-burst-start")
+        compose.mainClock.advanceTimeBy(450)
+        val peak = compose.onNodeWithTag("completion-celebration").captureToImage().asAndroidBitmap()
+        assertFalse("Confetti must move during its burst", early.sameAs(peak))
+        screenshot("confetti-burst-peak")
+        compose.onNodeWithText("Okay").performClick()
+        compose.runOnIdle { assertFalse(visible) }
+        compose.mainClock.advanceTimeBy(32)
+        compose.onNodeWithText("Test complete").assertDoesNotExist()
+
+        compose.runOnIdle { visible = true }
+        awaitArtwork()
+        compose.mainClock.advanceTimeBy(6_000)
+        val settled = compose.onNodeWithTag("completion-celebration").captureToImage().asAndroidBitmap()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("The completed burst must settle rather than loop", settled.sameAs(
+            compose.onNodeWithTag("completion-celebration").captureToImage().asAndroidBitmap()))
+        screenshot("confetti-burst-settled")
+
+        compose.runOnIdle { motion = false }
+        compose.mainClock.advanceTimeBy(32)
+        val still = compose.onNodeWithTag("completion-celebration").captureToImage().asAndroidBitmap()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("Disabled animations must keep a static success check", still.sameAs(
+            compose.onNodeWithTag("completion-celebration").captureToImage().asAndroidBitmap()))
+        screenshot("confetti-reduced-motion")
     }
     @Test fun mobileConfirmationPrecedesAnyMeasurement() {
         var starts = 0

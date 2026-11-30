@@ -16,7 +16,8 @@ import edu.cs312.netshift.model.NetworkTransport
 import edu.cs312.netshift.ui.components.ShiftyMascot
 
 @Composable
-fun WelcomeScreen(onGetStarted: () -> Unit, transport: NetworkTransport = NetworkTransport.WIFI) {
+fun WelcomeScreen(onGetStarted: () -> Unit, transport: NetworkTransport = NetworkTransport.WIFI,
+    showGetStarted: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.background) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -41,7 +42,11 @@ fun WelcomeScreen(onGetStarted: () -> Unit, transport: NetworkTransport = Networ
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onGetStarted, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Get started") }
+                    if (showGetStarted) {
+                        Button(onClick = onGetStarted, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Get started") }
+                    } else {
+                        Text("Opening NetShift…", style = MaterialTheme.typography.titleMedium, color = colors.primary)
+                    }
                     Text("Your results stay on this device.", color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                 }

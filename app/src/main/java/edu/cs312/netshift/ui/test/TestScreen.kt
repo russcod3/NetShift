@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
@@ -26,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.cs312.netshift.data.db.entity.TestResultEntity
 import edu.cs312.netshift.measurement.ActivityVerdict
-import edu.cs312.netshift.measurement.MeasurementJson
+import edu.cs312.netshift.measurement.ResultVerdicts
 import edu.cs312.netshift.measurement.VerdictLevel
 import edu.cs312.netshift.model.MeasurementPhase
 import edu.cs312.netshift.model.NetworkTransport
@@ -45,6 +47,7 @@ import edu.cs312.netshift.ui.components.InfoCard
 import edu.cs312.netshift.ui.components.MetricRow
 import edu.cs312.netshift.ui.components.ScreenPage
 import edu.cs312.netshift.ui.components.formatMetric
+import edu.cs312.netshift.ui.components.preloadCompletionBurst
 
 @Composable
 fun TestScreen(viewModel: TestViewModel) {
@@ -53,40 +56,22 @@ fun TestScreen(viewModel: TestViewModel) {
     val message = state.message
     val result = state.result
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
+    val showDashboard = state.isRunning || state.measurement.isTerminal
+    LaunchedEffect(state.isRunning, context) {
+        if (state.isRunning) preloadCompletionBurst(context)
+    }
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             ScreenPage("Test your connection", "A clearer picture of the network around you.") {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FilterChip(
-                        selected = state.selectedTransport == TestTransport.WIFI,
-                        enabled = !state.isRunning,
-                        onClick = { viewModel.selectTransport(TestTransport.WIFI) },
-                        label = { Text("Wi-Fi") },
-                    )
-                    FilterChip(
-                        selected = state.selectedTransport == TestTransport.CELLULAR,
-                        enabled = !state.isRunning,
-                        onClick = { viewModel.selectTransport(TestTransport.CELLULAR) },
-                        label = { Text("Mobile data") },
-                    )
+                if (!showDashboard) {
+                    TestConfiguration(state, viewModel::selectTransport, viewModel::updateLocation) { focus.clearFocus() }
                 }
-                OutlinedTextField(
-                    value = state.locationName,
-                    onValueChange = viewModel::updateLocation,
-                    label = { Text("Location name") },
-                    placeholder = { Text("Home, library, classroom…") },
-                    supportingText = { Text("Used to find this result in History.") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    enabled = !state.isRunning,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                networkCard(state.network.transport, state.network.isValidated, state.network.isMetered)
 
-                if (state.isRunning) {
-                    NetworkTestMeter(state.measurement, progressTitle(state), progressDetail(state))
+                if (showDashboard) {
+                    NetworkTestMeter(state.measurement, progressTitle(state), progressDetail(state),
+                        state.testedTransport.displayName, state.testedLocationName)
                 }
 
                 if (message != null) {
@@ -99,11 +84,18 @@ fun TestScreen(viewModel: TestViewModel) {
                         Text(if (showDetails) "Hide technical details" else "Technical details")
                     }
                     if (showDetails) resultDetails(result)
-                } else if (!state.isRunning) {
+                } else if (!showDashboard) {
                     EmptyState(
                         "Ready to measure",
                         "NetShift checks response time and download speed on the selected connection. Each test uses up to about 18 MB, plus a small amount of network overhead.",
                     )
+                }
+
+                if (state.measurement.isTerminal) {
+                    Text("Run another test", style = MaterialTheme.typography.titleLarge)
+                    Text("Keep these settings or change them, then tap Test again.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TestConfiguration(state, viewModel::selectTransport, viewModel::updateLocation) { focus.clearFocus() }
                 }
 
             }
@@ -112,7 +104,15 @@ fun TestScreen(viewModel: TestViewModel) {
             onClick = { focus.clearFocus(); if (state.isRunning) viewModel.cancel() else viewModel.requestStart() },
             enabled = state.isRunning || (!state.isStarting && state.locationName.isNotBlank()),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).heightIn(min = 54.dp),
-        ) { Text(if (state.isRunning) "Cancel test" else "Start test") }
+        ) { Text(when {
+            state.isRunning -> "Cancel test"
+            state.measurement.isTerminal -> "Test again"
+            else -> "Start test"
+        }) }
+    }
+
+    if (state.showCompletionDialog && !state.showDataConfirmation) {
+        TestCompleteDialog(state.measurement.saveError != null, viewModel::dismissCompletionDialog)
     }
 
     if (state.showDataConfirmation) {
@@ -129,6 +129,29 @@ fun TestScreen(viewModel: TestViewModel) {
 }
 
 @Composable
+private fun TestConfiguration(
+    state: TestUiState,
+    onTransport: (TestTransport) -> Unit,
+    onLocation: (String) -> Unit,
+    onDone: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FilterChip(selected = state.selectedTransport == TestTransport.WIFI,
+            onClick = { onTransport(TestTransport.WIFI) }, label = { Text("Wi-Fi") })
+        FilterChip(selected = state.selectedTransport == TestTransport.CELLULAR,
+            onClick = { onTransport(TestTransport.CELLULAR) }, label = { Text("Mobile data") })
+    }
+    OutlinedTextField(
+        value = state.locationName, onValueChange = onLocation,
+        label = { Text("Location name") }, placeholder = { Text("Home, library, classroom…") },
+        supportingText = { Text("Used to find this result in History.") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone() }), modifier = Modifier.fillMaxWidth(),
+    )
+    networkCard(state.network.transport, state.network.isValidated, state.network.isMetered)
+}
+
+@Composable
 private fun networkCard(transport: NetworkTransport, validated: Boolean, metered: Boolean?) {
     InfoCard {
         MetricRow("Current connection", transport.displayName)
@@ -140,7 +163,7 @@ private fun networkCard(transport: NetworkTransport, validated: Boolean, metered
 @Composable
 internal fun MeasurementSummary(row: TestResultEntity, saveError: Boolean, retrying: Boolean, onRetry: () -> Unit) {
     val reveal = remember(row.id) { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
-    val verdicts = remember(row.activityVerdictsJson) { MeasurementJson.parseActivityVerdicts(row.activityVerdictsJson) }
+    val verdicts = remember(row) { ResultVerdicts.forResult(row) }
     val statusText = when (row.status) {
         "COMPLETE" -> "Test complete"
         "PARTIAL" -> "Partial result"
@@ -165,6 +188,8 @@ internal fun MeasurementSummary(row: TestResultEntity, saveError: Boolean, retry
         MetricRow("HTTP probe failure rate", formatMetric(row.probeLossPercent, "%"))
         if (verdicts != null) {
             Text("What this connection may support", style = MaterialTheme.typography.titleMedium)
+            verdicts.confidenceNote?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
             verdicts.activities.forEach { ActivityVerdictCard(it) }
         }
         if (saveError) {
@@ -203,7 +228,7 @@ private fun ActivityVerdictCard(verdict: ActivityVerdict) {
             edu.cs312.netshift.measurement.LimitingMetric.RESPONSE_TIME -> "Response time is the limiting factor."
             edu.cs312.netshift.measurement.LimitingMetric.JITTER -> "Response variation is the limiting factor."
             edu.cs312.netshift.measurement.LimitingMetric.PROBE_FAILURES -> "Failed checks are the limiting factor."
-            null -> if (verdict.level == VerdictLevel.GOOD) "All Good thresholds passed." else "More measurement evidence is needed."
+            null -> if (verdict.level == VerdictLevel.GOOD) "All Good thresholds passed." else verdict.reason
         }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Less detail" else "Why this verdict?") }
         AnimatedVisibility(expanded) { Text(verdict.summary, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
@@ -234,6 +259,8 @@ private fun resultDetails(row: TestResultEntity) {
         MetricRow("Probes attempted", row.probeCountAttempted.toString())
         MetricRow("Probes failed", row.probeCountFailed.toString())
         MetricRow("Download received", String.format("%.1f MB", row.downloadBytes / 1_000_000.0))
+        MetricRow("Download sample duration", formatMetric(row.downloadBodyDurationMs?.div(1_000.0), "s"))
+        MetricRow("Download transfer time", formatMetric(row.downloadWallDurationMs?.div(1_000.0), "s"))
         MetricRow("Measurement payload", String.format("%.1f MB", row.measurementPayloadBytes / 1_000_000.0))
         val flags = remember(row.qualityFlagsJson) { runCatching { org.json.JSONArray(row.qualityFlagsJson) }.getOrNull() }
         MetricRow("Quality flags", flags?.let { array -> (0 until array.length()).joinToString { array.optString(it) }.ifBlank { "None" } } ?: "Unavailable")
@@ -246,11 +273,18 @@ private fun progressTitle(state: TestUiState): String = when (state.measurement.
     MeasurementPhase.PROBING -> "Measuring response time…"
     MeasurementPhase.DOWNLOADING -> "Measuring download speed…"
     MeasurementPhase.SAVING -> "Saving your result…"
+    MeasurementPhase.COMPLETE -> "Test complete"
+    MeasurementPhase.PARTIAL -> "Partial result"
+    MeasurementPhase.CANCELLED -> "Test cancelled"
+    MeasurementPhase.FAILED -> "Test couldn't complete"
     else -> if (state.isStarting) "Starting test…" else "Test in progress…"
 }
 
 private fun progressDetail(state: TestUiState): String = when (state.measurement.phase) {
     MeasurementPhase.PROBING -> "${state.measurement.probesAttempted} of ${state.measurement.probesPlanned} HTTP checks completed."
     MeasurementPhase.DOWNLOADING -> String.format("%.1f MB received so far.", state.measurement.downloadBytes / 1_000_000.0)
+    MeasurementPhase.COMPLETE -> "Your measurements are ready to review."
+    MeasurementPhase.PARTIAL, MeasurementPhase.CANCELLED, MeasurementPhase.FAILED ->
+        TestViewModel.failureMessage(state.measurement.failureReason.orEmpty())
     else -> "You can cancel at any time. Any measurements already collected will be kept."
 }

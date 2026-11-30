@@ -22,6 +22,7 @@ object MeasurementJson {
         return JSONObject()
             .put("version", verdicts.rulesVersion)
             .put("activities", activities)
+            .put("confidenceNote", verdicts.confidenceNote ?: JSONObject.NULL)
             .toString()
     }
 
@@ -30,7 +31,7 @@ object MeasurementJson {
         return try {
             val root = JSONObject(json)
             val version = root.getInt("version")
-            if (version != VerdictRules.VERSION) return null
+            if (version !in 1..VerdictRules.VERSION) return null
             val values = root.getJSONArray("activities")
             val verdicts = (0 until values.length()).map { index ->
                 val item = values.getJSONObject(index)
@@ -50,7 +51,7 @@ object MeasurementJson {
                 )
             }
             if (verdicts.map { it.activity }.toSet().size != ActivityType.values().size) return null
-            VerdictSet(version, verdicts)
+            VerdictSet(version, verdicts, root.optString("confidenceNote", "").takeUnless { it.isBlank() || it == "null" })
         } catch (_: Exception) {
             null
         }

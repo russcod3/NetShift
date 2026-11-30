@@ -10,9 +10,9 @@ Native Android network quality tester with handoff tracking for CS 312 Mobile Co
 - Real default-network updates: Wi-Fi, cellular, VPN, other, or offline; assigned IPv4/IPv6 addresses; metering, validation, and captive-portal status.
 - Room schema v1, entities, DAOs, and repositories for test results and handoff events. No example measurements are inserted into user history.
 - Pure, tested calculations for median HTTP latency, adjacent-slot jitter, probe-loss proxy, and decimal Mbps.
-- Test screen with Wi-Fi/mobile selection, location validation, mobile/metered data confirmation, live progress, cancellation, readable failure messages, and saved-result summaries.
+- Test screen with Wi-Fi/mobile selection, location validation, mobile/metered data confirmation, a live download gauge and HTTP response/jitter/check cards, stage progress, cancellation, a once-per-test completion popup, a persistent Test again action after testing, readable failure messages, and saved-result summaries.
 - Per-activity Good/Fair/Poor/Unknown verdicts, with incomplete or low-confidence evidence shown as Unknown.
-- First-run welcome with animated Shifty, persistent light/dark theme, gooey bottom navigation, history cards, and comparison charts for qualifying saved Wi-Fi/mobile pairs.
+- Welcome with animated Shifty on every launch/return; Get started appears until first-run setup is completed, then welcome continues automatically. Persistent light/dark theme, Wi-Fi/mobile change dialogs, bottom tabs that return to their main view, history cards, and comparison charts for qualifying saved Wi-Fi/mobile pairs.
 - Pinned Gradle wrapper, version catalog, Android CI, unit tests, Room instrumented tests, and UI/navigation tests.
 
 The measurement can use up to 18 MB of payload per run, plus network overhead. Cellular or metered runs require confirmation. Background handoff tracking and history trend charts are still planned work. Device-specific mobile data behavior and real-network acceptance have not been verified by the automated checks.
@@ -64,7 +64,11 @@ CI builds the app, runs JVM tests and lint, and compiles the instrumented test A
 
 ## Current verification
 
-The UI build was verified with a JDK 25 Gradle runtime, JVM target 17, and SDK 35. All 69 JVM tests and 15 instrumented tests passed on an API 35 emulator; Android lint reported zero errors. Both the debug APK and instrumented test APK compiled successfully. Real Wi-Fi and mobile-network behavior still needs to be checked on the phone.
+The latest local build passed 87 JVM tests and 14 UI/navigation tests on an API 35 emulator; Android lint reported zero errors and 35 warnings. Both the debug APK and instrumented test APK compiled successfully. Checks cover the retained animated meter, completion notification and Test again flow, Figma confetti playback/settling/reduced motion, large text, both connection-change dialogs, tab reselection, returning welcome, and short-download verdict rules. Real Wi-Fi and mobile-network behavior still needs to be checked on the phone.
+
+The Test complete popup uses the original Riff 23 confetti artwork and motion from the NetShift Figma file. Its burst plays once and holds the success check afterward. System-disabled animations show a static success check. Reference sources and build-only asset conversion instructions are in [design/confetti/README.txt](design/confetti/README.txt).
+
+Completed tests that receive the full 18 MB in under one second can show qualified activity support estimates. These use a conservative rate based on the full transfer time, with a one-second minimum. The displayed speed remains marked as a brief sample; incomplete samples remain Unknown and automatic speed comparisons still require at least one second of download evidence. Older saved results are re-evaluated from their evidence when viewed, without rewriting their measurements.
 
 ## Structure
 
