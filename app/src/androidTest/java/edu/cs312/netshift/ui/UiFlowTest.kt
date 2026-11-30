@@ -15,9 +15,11 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import edu.cs312.netshift.data.*
+import edu.cs312.netshift.data.db.entity.HandoffEventEntity
 import edu.cs312.netshift.data.db.entity.TestResultEntity
 import edu.cs312.netshift.model.*
 import edu.cs312.netshift.ui.components.*
+import edu.cs312.netshift.ui.handoff.HandoffLogContent
 import edu.cs312.netshift.ui.history.HistoryScreen
 import edu.cs312.netshift.ui.results.CompareScreen
 import edu.cs312.netshift.ui.test.*
@@ -318,6 +320,47 @@ class UiFlowTest {
         compose.onAllNodesWithText("Why this verdict?")[0].performScrollTo().performClick()
         compose.onNodeWithText("Less detail").assertIsDisplayed()
     }
+    @Test fun handoffLogEmptyStateExplainsTrackingAndOffersStart() {
+        var starts = 0
+        compose.setContent { NetShiftTheme(true) {
+            HandoffLogContent(emptyList(), TrackingState.Idle, false, true, { starts++ }, {})
+        } }
+        compose.onNodeWithText("No recorded handoffs").assertIsDisplayed()
+        compose.onNodeWithText("Tracking off").assertIsDisplayed()
+        compose.onNodeWithText("Start tracking").assertIsEnabled().performClick()
+        compose.onNodeWithText("Stop tracking").assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(1, starts) }
+    }
+    @Test fun handoffLogShowsCountdownEventsAndSessionHeaders() {
+        var stops = 0
+        val now = System.currentTimeMillis()
+        val live = TrackingState.Tracking("live", startedAtEpochMs = now - 60_000, endsAtEpochMs = now + 540_000)
+        val events = listOf(
+            handoff("a", "live", "HANDOFF", "PENDING", now - 5_000, "WIFI", "CELLULAR", "192.168.1.5", null, 2_300),
+            handoff("b", "old", "DISCONNECT", "SESSION_ENDED", now - 900_000, "WIFI", "NONE", "192.168.1.9", null, null),
+        )
+        compose.setContent { NetShiftTheme(false) {
+            HandoffLogContent(events, live, true, false, {}, { stops++ })
+        } }
+        compose.onNodeWithText("Tracking on").assertIsDisplayed()
+        compose.onNodeWithText("Start tracking").assertIsNotEnabled()
+        compose.onNodeWithText("Wi-Fi to Mobile data").assertIsDisplayed()
+        compose.onNodeWithText("192.168.1.5 → Unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Offline gap: 2.3 s").assertIsDisplayed()
+        compose.onNodeWithText("Pending").assertIsDisplayed()
+        compose.onNodeWithText("Connection lost").assertIsDisplayed()
+        compose.onNodeWithText("Session ended").assertIsDisplayed()
+        compose.onNodeWithText("Notifications are off", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Stop tracking").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(1, stops) }
+    }
+    private fun handoff(
+        id: String, session: String, kind: String, status: String, at: Long,
+        from: String, to: String, fromIp: String?, toIp: String?, gap: Long?,
+    ) = HandoffEventEntity(
+        id = id, sessionId = session, kind = kind, status = status, detectedAtEpochMs = at, detectedElapsedMs = at,
+        fromTransport = from, toTransport = to, fromPrimaryIp = fromIp, toPrimaryIp = toIp, routeGapMs = gap,
+    )
     private fun row(id: String, transport: String) = TestResultEntity(
         id = id, startedAtEpochMs = 1_795_740_000_000, locationName = "Library", locationKey = "library",
         requestedTransport = transport, measuredTransport = transport, status = "COMPLETE",

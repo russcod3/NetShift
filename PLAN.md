@@ -2,7 +2,7 @@
 
 CS 312 Mobile Computing | Planning baseline: **November 25, 2026, Asia/Manila** | Demo deadline assumed: **November 28, 2026**
 
-**Status: implementation in progress.** The measurement engine, activity verdict rules, and the Test screen flow are implemented. Part C's automated checks pass; its real-device acceptance still needs a labeled Wi-Fi test and, when available, a mobile-data test. History/Compare wiring and the handoff tracking service remain future work. This document describes the complete planned application, not a claim that every feature is already implemented.
+**Status: implementation in progress.** The measurement engine, activity verdict rules, and the Test screen flow are implemented. Part C's automated checks pass; its real-device acceptance still needs a labeled Wi-Fi test and, when available, a mobile-data test. The handoff tracker, session, foreground service, and Handoffs screen (Start/Stop, countdown, session-grouped event log) are implemented with automated tests; handoff tracking has not been accepted on a real device yet, and the History metric chart remains future work. This document describes the complete planned application, not a claim that every feature is already implemented.
 
 ## 1. Delivery scope and engineering decisions
 

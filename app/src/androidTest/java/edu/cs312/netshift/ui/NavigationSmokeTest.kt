@@ -23,7 +23,7 @@ class NavigationSmokeTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Connection overview").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Test fun navigationShowsHonestEmptyStatesWithoutStartingTraffic() {
+    @Test fun navigationShowsHonestEmptyStatesWithoutStartingTrafficOrTracking() {
         enterMain()
         compose.onNodeWithText("Connection overview").assertIsDisplayed()
         compose.onNodeWithText("Test").performClick()
@@ -48,9 +48,15 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Live").performClick()
         compose.onNodeWithText("Connection overview").assertIsDisplayed()
         compose.onNodeWithText("Handoffs").performClick()
-        compose.onNodeWithText("Start tracking").assertIsNotEnabled()
+        // Never click Start here: that would start the foreground service on the test device.
+        compose.onNodeWithText("Start tracking").assertIsEnabled()
+        compose.onNodeWithText("Stop tracking").assertIsNotEnabled()
+        compose.onNodeWithText("Tracking off").assertIsDisplayed()
         compose.onNodeWithText("Handoffs").performClick()
         compose.onNodeWithText("Handoff log").assertIsDisplayed()
+        compose.onNodeWithText("Start tracking").assertIsEnabled()
+        compose.onNodeWithText("Stop tracking").assertIsNotEnabled()
+        compose.onNodeWithText("Tracking off").assertIsDisplayed()
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Handoff log").assertIsDisplayed()
     }
