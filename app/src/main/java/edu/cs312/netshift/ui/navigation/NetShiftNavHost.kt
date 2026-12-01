@@ -92,14 +92,16 @@ fun NetShiftNavHost(viewModel: AppViewModel, container: AppContainer,
                 key(tabResets[2]) { HistoryScreen(tests, comparisons.size,
                     onResult = { navController.navigate("results/$it") },
                     onCompare = { navController.navigate("compare") },
-                    onTest = { navController.navigate("test") }) }
+                    onTest = { navController.navigate("test") },
+                    onRenameLocation = viewModel::renameLocation,
+                    onClearHistory = viewModel::clearHistory) }
             }
             composable("handoffs") {
                 key(tabResets[3]) {
                     HandoffLogScreen(handoffs, container.handoffTrackingController.state)
                 }
             }
-            composable("compare") { CompareScreen(comparisons, onTest = { navController.navigate("test") }) }
+            composable("compare") { CompareScreen(comparisons, tests, onTest = { navController.navigate("test") }) }
             composable("results/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { resultEntry ->
                 val id = requireNotNull(resultEntry.arguments?.getString("id"))
                 val flow = remember(id) { viewModel.observeTest(id) }

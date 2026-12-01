@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import edu.cs312.netshift.AppContainer
 import edu.cs312.netshift.model.NetworkSnapshot
 import edu.cs312.netshift.model.NetworkTransport
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onEach
@@ -35,6 +36,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, subscription, emptyList())
 
     fun observeTest(id: String) = container.testRepository.observeById(id)
+    fun renameLocation(oldKey: String, newName: String) { viewModelScope.launch { container.testRepository.renameLocation(oldKey, newName) } }
+    fun clearHistory() { viewModelScope.launch { container.testRepository.clear() } }
     fun dismissConnectionNotice() { _connectionNotice.value = null }
     fun finishWelcome() { showWelcome = false }
     fun presentWelcome() { showWelcome = true }
