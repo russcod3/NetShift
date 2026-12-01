@@ -5,6 +5,7 @@ import edu.cs312.netshift.measurement.TrackingState
 import edu.cs312.netshift.model.HandoffKind
 import edu.cs312.netshift.model.HandoffStatus
 import edu.cs312.netshift.model.NetworkTransport
+import org.json.JSONArray
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -57,6 +58,25 @@ fun formatIp(ip: String?): String = ip?.takeIf { it.isNotBlank() } ?: UNAVAILABL
 
 fun formatIpChange(from: String?, to: String?): String = "${formatIp(from)} → ${formatIp(to)}"
 
+/** Address-change rows show the complete sets; other events keep their concise primary-IP summary. */
+fun formatEventIpChange(event: HandoffEventEntity): String {
+    if (event.kind != HandoffKind.IP_CHANGE) return formatIpChange(event.fromPrimaryIp, event.toPrimaryIp)
+    val before = parseIpAddresses(event.fromIpAddressesJson).ifEmpty { listOf(formatIp(event.fromPrimaryIp)) }
+    val after = parseIpAddresses(event.toIpAddressesJson).ifEmpty { listOf(formatIp(event.toPrimaryIp)) }
+    return "Before: ${before.joinToString(", ")}\nAfter: ${after.joinToString(", ")}"
+}
+
+private fun parseIpAddresses(json: String?): List<String> {
+    if (json.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(json)
+        (0 until array.length()).mapNotNull { index ->
+            array.optString(index).takeIf { it.isNotBlank() && it != "null" }
+        }
+    }
+        .getOrDefault(emptyList())
+}
+
 /**
  * Offline gap text, or null when there is nothing to show (null or not greater than zero).
  * This is the callback-observed route gap, not a packet-level outage.
@@ -71,7 +91,12 @@ fun formatGap(routeGapMs: Long?): String? {
     }
 }
 
-fun gapLine(routeGapMs: Long?): String? = formatGap(routeGapMs)?.let { "Offline gap: $it" }
+fun gapLine(routeGapMs: Long?): String? = formatGap(routeGapMs)?.let { "Time without a default network: $it" }
+
+fun handoffStatusExplanation(event: HandoffEventEntity): String? =
+    if (event.status == HandoffStatus.SESSION_ENDED && event.kind == HandoffKind.DISCONNECT) {
+        "Tracking ended before a return network was recorded."
+    } else null
 
 /** Remaining time as m:ss, rounded up to whole seconds and never negative. */
 fun formatCountdown(remainingMs: Long): String {
@@ -142,8 +167,13 @@ fun sessionHeaderLabel(header: LogItem.Header, format: (Long) -> String = ::form
 fun eventDescription(event: HandoffEventEntity, format: (Long) -> String = ::formatEventTime): String = buildString {
     append(handoffTitle(event)).append(". ")
     append(format(event.detectedAtEpochMs)).append(". ")
-    append("IP address before ${formatIp(event.fromPrimaryIp)}, after ${formatIp(event.toPrimaryIp)}. ")
+    if (event.kind == HandoffKind.IP_CHANGE) {
+        append("IP address lists changed. ${formatEventIpChange(event)}. ")
+    } else {
+        append("IP address before ${formatIp(event.fromPrimaryIp)}, after ${formatIp(event.toPrimaryIp)}. ")
+    }
     gapLine(event.routeGapMs)?.let { append(it).append(". ") }
+    handoffStatusExplanation(event)?.let { append(it).append(". ") }
     append("Status: ").append(handoffStatusLabel(event.status))
 }
 

@@ -38,6 +38,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     fun observeTest(id: String) = container.testRepository.observeById(id)
     fun renameLocation(oldKey: String, newName: String) { viewModelScope.launch { container.testRepository.renameLocation(oldKey, newName) } }
     fun clearHistory() { viewModelScope.launch { container.testRepository.clear() } }
+    fun clearHandoffLog() { viewModelScope.launch { container.handoffRepository.clear() } }
     fun dismissConnectionNotice() { _connectionNotice.value = null }
     fun finishWelcome() { showWelcome = false }
     fun presentWelcome() { showWelcome = true }

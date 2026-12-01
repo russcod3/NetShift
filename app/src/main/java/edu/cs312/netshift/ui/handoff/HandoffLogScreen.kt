@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,7 +51,11 @@ import kotlinx.coroutines.flow.StateFlow
  * The service is only started from a click (or the permission result that follows one) on this visible screen.
  */
 @Composable
-fun HandoffLogScreen(events: List<HandoffEventEntity>, trackingState: StateFlow<TrackingState>) {
+fun HandoffLogScreen(
+    events: List<HandoffEventEntity>,
+    trackingState: StateFlow<TrackingState>,
+    onClearLog: () -> Unit = {},
+) {
     val context = LocalContext.current
     val state by trackingState.collectAsStateWithLifecycle()
     var notificationMayBeHidden by rememberSaveable { mutableStateOf(false) }
@@ -80,6 +86,7 @@ fun HandoffLogScreen(events: List<HandoffEventEntity>, trackingState: StateFlow<
             }
         },
         onStop = { HandoffTrackingService.stop(context) },
+        onClearLog = onClearLog,
     )
 }
 
@@ -92,7 +99,9 @@ fun HandoffLogContent(
     startEnabled: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onClearLog: () -> Unit = {},
 ) {
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
     // Ticks once per second, only while tracking and while the screen is at least STARTED.
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -111,6 +120,13 @@ fun HandoffLogContent(
     ScreenPage("Handoff log", "Follow changes between Wi-Fi and mobile data.", scrollable = false) {
         TrackingCard(state, nowMs, notificationMayBeHidden, startEnabled, onStart, onStop)
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (events.isNotEmpty()) {
+                item(key = "log-actions") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { confirmClear = true }) { Text("Clear log") }
+                    }
+                }
+            }
             item(key = "info") { TimingInfoCard() }
             if (events.isEmpty()) {
                 item(key = "empty") {
@@ -130,6 +146,20 @@ fun HandoffLogContent(
                 }
             }
         }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear handoff log?") },
+            text = { Text("This deletes all saved handoff events. Tracking will keep running, and new events may appear afterward.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearLog()
+                    confirmClear = false
+                }) { Text("Clear log") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -189,7 +219,7 @@ private fun TimingInfoCard() {
     InfoCard {
         Text("How to read this log", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Timing comes from Android system callbacks, not packet-level measurement. " +
+            "The gap is measured between Android's network-change reports. It shows time without a default network, not whether apps lost internet or for how long. " +
                 "A changed IP address alone does not prove a handoff. " +
                 "NetShift does not implement classic Mobile IP.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -222,7 +252,7 @@ private fun EventRow(event: HandoffEventEntity) {
         }
         Text(formatEventTime(event.detectedAtEpochMs))
         Text(
-            formatIpChange(event.fromPrimaryIp, event.toPrimaryIp),
+            formatEventIpChange(event),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         gapLine(event.routeGapMs)?.let { Text(it) }
@@ -231,5 +261,8 @@ private fun EventRow(event: HandoffEventEntity) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        handoffStatusExplanation(event)?.let {
+            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

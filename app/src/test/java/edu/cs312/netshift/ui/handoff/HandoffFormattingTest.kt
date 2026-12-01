@@ -73,7 +73,7 @@ class HandoffFormattingTest {
         assertNull(formatGap(0))
         assertNull(formatGap(-5))
         assertNull(gapLine(0))
-        assertEquals("Offline gap: 450 ms", gapLine(450))
+        assertEquals("Time without a default network: 450 ms", gapLine(450))
     }
 
     @Test fun gapFormatsMillisecondsSecondsAndMinutes() {
@@ -157,9 +157,9 @@ class HandoffFormattingTest {
         ) { "T$it" }
         assertTrue(text.startsWith("Wi-Fi to Mobile data. T1000."))
         assertTrue(text.contains("IP address before 192.168.1.5, after Unavailable."))
-        assertTrue(text.contains("Offline gap: 2.3 s."))
+        assertTrue(text.contains("Time without a default network: 2.3 s."))
         assertTrue(text.endsWith("Status: Superseded"))
-        assertTrue(!eventDescription(event(gap = null)) { "T$it" }.contains("Offline gap"))
+        assertTrue(!eventDescription(event(gap = null)) { "T$it" }.contains("Time without a default network"))
     }
 
     @Test fun trackingDescriptionReportsStateAndCountdown() {
