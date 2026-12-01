@@ -53,7 +53,7 @@ macOS/Linux:
 
 The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
-Open the **NetShift** launcher for the welcome and main interface. **NetShift DEBUG** remains a separate diagnostic entry inside the same APK. UI reference notes, mascot provenance, and phone review checks are in [design/UI-review.txt](design/UI-review.txt).
+Open the **NetShift** launcher for the welcome and main interface. The temporary diagnostic launcher has been removed. UI reference notes, mascot provenance, and phone review checks are in [design/UI-review.txt](design/UI-review.txt).
 
 With a connected device/emulator, run the Room and navigation integration checks:
 

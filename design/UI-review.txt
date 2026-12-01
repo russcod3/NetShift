@@ -64,7 +64,7 @@ Review on your phone
 
 Scope
 - Measurement algorithms, traffic limits and activity tier thresholds are unchanged. Verdict eligibility now allows a qualified full-cap short-download estimate under version 2; automatic speed-comparison eligibility is unchanged.
-- Both original launcher entries are preserved. Open NetShift for the new UI; the separate NetShift DEBUG entry remains a development tool.
+- The temporary NetShift DEBUG launcher has been removed; open NetShift for the main interface.
 - Handoff tracking remains unavailable until its backend/service is implemented. Its UI does not imply that tracking is active.
 - Source and artwork are maintained on enhanced-ui. Generated APKs, emulator state and local build caches remain outside version control.
 - Emulator fixtures use test-only measurements and do not insert fake history into the app.
