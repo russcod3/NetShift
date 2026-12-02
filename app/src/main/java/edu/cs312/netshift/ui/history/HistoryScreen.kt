@@ -2,6 +2,7 @@ package edu.cs312.netshift.ui.history
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,17 +14,45 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import edu.cs312.netshift.data.db.entity.TestResultEntity
+import edu.cs312.netshift.data.CompareModel
+import edu.cs312.netshift.model.TransportKey
+import edu.cs312.netshift.ui.theme.WifiMint
+import edu.cs312.netshift.ui.theme.MobileGold
 import edu.cs312.netshift.ui.components.*
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(tests: List<TestResultEntity>, comparisonCount: Int = 0,
-    onResult: (String) -> Unit, onCompare: () -> Unit, onTest: () -> Unit = {}) {
+    onResult: (String) -> Unit, onCompare: () -> Unit, onTest: () -> Unit = {},
+    onRenameLocation: (String, String) -> Unit = { _, _ -> }, onClearHistory: () -> Unit = {}) {
     var prompt by rememberSaveable { mutableStateOf(false) }
     var moreInfo by rememberSaveable { mutableStateOf(false) }
+    var transport by rememberSaveable { mutableStateOf("ALL") }
+    var locationKey by rememberSaveable { mutableStateOf("ALL") }
+    var locationMenu by remember { mutableStateOf(false) }
+    var metric by rememberSaveable { mutableStateOf("DOWNLOAD") }
+    var metricMenu by remember { mutableStateOf(false) }
+    var trendExpanded by rememberSaveable { mutableStateOf(false) }
+    var renameOpen by rememberSaveable { mutableStateOf(false) }
+    var clearOpen by rememberSaveable { mutableStateOf(false) }
+    var renameText by rememberSaveable { mutableStateOf("") }
+    val locations = remember(tests) { tests.distinctBy { it.locationKey }.sortedBy { it.locationName } }
+    val chosenLocation = locations.firstOrNull { it.locationKey == locationKey }
+    LaunchedEffect(locations, locationKey) { if (locationKey != "ALL" && chosenLocation == null) locationKey = "ALL" }
+    val visibleTests = remember(tests, transport, locationKey) { tests.filter { t ->
+        (locationKey == "ALL" || t.locationKey == locationKey) &&
+            (transport == "ALL" || (t.measuredTransport ?: t.requestedTransport) == transport)
+    } }
+    val metricLabel = when (metric) { "LATENCY" -> "HTTP response time"; "JITTER" -> "Response variation"; "LOSS" -> "HTTP probe failures"; else -> "Download" }
+    fun metricValue(t: TestResultEntity): Double? = when (metric) { "LATENCY" -> t.latencyMedianMs; "JITTER" -> t.jitterMs; "LOSS" -> t.probeLossPercent; else -> t.downloadMbps }
+    val metricUnit = when (metric) { "LATENCY", "JITTER" -> "ms"; "LOSS" -> "%"; else -> "Mbps" }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     fun closePrompt(action: () -> Unit = {}) {
@@ -37,9 +66,55 @@ fun HistoryScreen(tests: List<TestResultEntity>, comparisonCount: Int = 0,
             EmptyState("No saved tests", "Take your first test to start a picture of your connection over time.")
             OutlinedButton(onClick = onTest) { Text("Take a test") }
         } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("ALL" to "All", TransportKey.WIFI to "Wi-Fi", TransportKey.CELLULAR to "Mobile").forEach { (key, label) ->
+                    FilterChip(transport == key, onClick = { transport = key }, label = { Text(label) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    OutlinedButton(onClick = { locationMenu = true }) { Text(chosenLocation?.locationName ?: "All locations") }
+                    DropdownMenu(expanded = locationMenu, onDismissRequest = { locationMenu = false }) {
+                        DropdownMenuItem(text = { Text("All locations") }, onClick = { locationKey = "ALL"; locationMenu = false })
+                        locations.forEach { loc -> DropdownMenuItem(text = { Text(loc.locationName) }, onClick = { locationKey = loc.locationKey; locationMenu = false }) }
+                    }
+                }
+                if (chosenLocation != null) TextButton(onClick = { renameText = chosenLocation.locationName; renameOpen = true }) { Text("Rename") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { clearOpen = true }) { Text("Clear") }
+            }
+            InfoCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("History trend", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { trendExpanded = !trendExpanded }) { Text(if (trendExpanded) "Hide" else "Show") }
+                }
+                if (trendExpanded) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(metricLabel, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Box {
+                        TextButton(onClick = { metricMenu = true }) { Text("Metric ▾") }
+                        DropdownMenu(expanded = metricMenu, onDismissRequest = { metricMenu = false }) {
+                            listOf("DOWNLOAD" to "Download", "LATENCY" to "HTTP response", "JITTER" to "Variation", "LOSS" to "HTTP probe failures").forEach { (key, label) ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = { metric = key; metricMenu = false })
+                            }
+                        }
+                    }
+                }
+                if (trendExpanded) {
+                    val points = remember(visibleTests, metric) { visibleTests.filter(CompareModel::isEligible).take(50).sortedBy { it.startedAtEpochMs } }
+                    if (points.isEmpty()) Text("No eligible tests to chart yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else {
+                        HistoryTrend(points, metric, ::metricValue)
+                        MetricRow("Latest value", formatMetric(metricValue(points.last()), metricUnit))
+                        Text("${formatTimestamp(points.first().startedAtEpochMs)} → ${formatTimestamp(points.last().startedAtEpochMs)} · ${points.size} tests",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (visibleTests.isEmpty()) EmptyState("No tests match", "Try another location or connection filter.")
+            else {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 12.dp)) {
-                items(tests, key = { it.id }) { test ->
+                items(visibleTests, key = { it.id }) { test ->
                     Card(onClick = { onResult(test.id) }, modifier = Modifier.fillMaxWidth().animateItem(),
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -73,6 +148,7 @@ fun HistoryScreen(tests: List<TestResultEntity>, comparisonCount: Int = 0,
                     }
                 }
             }
+            }
         }
     }
     if (prompt) {
@@ -104,4 +180,44 @@ fun HistoryScreen(tests: List<TestResultEntity>, comparisonCount: Int = 0,
             }
         }
     }
+    if (renameOpen && chosenLocation != null) AlertDialog(
+        onDismissRequest = { renameOpen = false }, title = { Text("Rename location") },
+        text = { OutlinedTextField(renameText, { renameText = it.take(60) }, label = { Text("Location name") }, singleLine = true) },
+        confirmButton = { TextButton(enabled = renameText.isNotBlank(), onClick = {
+            val newName = renameText.trim(); onRenameLocation(chosenLocation.locationKey, newName)
+            locationKey = newName.lowercase().replace(Regex("\\s+"), " "); renameOpen = false
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { renameOpen = false }) { Text("Cancel") } },
+    )
+    if (clearOpen) AlertDialog(
+        onDismissRequest = { clearOpen = false }, title = { Text("Clear all history?") },
+        text = { Text("This permanently deletes every saved test on this device.") },
+        confirmButton = { TextButton(onClick = { onClearHistory(); clearOpen = false; locationKey = "ALL" }) { Text("Clear history") } },
+        dismissButton = { TextButton(onClick = { clearOpen = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun HistoryTrend(rows: List<TestResultEntity>, metric: String, value: (TestResultEntity) -> Double?) {
+    val values = rows.mapNotNull(value)
+    val min = values.minOrNull() ?: 0.0
+    val max = values.maxOrNull() ?: 1.0
+    Canvas(Modifier.fillMaxWidth().height(120.dp).semantics {
+        contentDescription = "$metric trend for ${rows.size} eligible tests. Wi-Fi is mint and mobile is gold; exact latest value is listed."
+    }) {
+        val range = (max - min).takeIf { it > 0.0 } ?: 1.0
+        listOf(TransportKey.WIFI to WifiMint, TransportKey.CELLULAR to MobileGold).forEach { (network, color) ->
+            val series = rows.filter { it.measuredTransport == network }
+            val path = Path(); var started = false
+            series.forEach { row ->
+                val yValue = value(row) ?: return@forEach
+                val index = rows.indexOf(row)
+                val x = if (rows.size <= 1) size.width / 2 else index.toFloat() / (rows.size - 1) * size.width
+                val y = size.height - ((yValue - min) / range).toFloat() * size.height
+                if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
+            }
+            if (started) drawPath(path, color, style = Stroke(4.dp.toPx()))
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { Text("● Wi-Fi", color = WifiMint); Text("● Mobile", color = MobileGold) }
 }

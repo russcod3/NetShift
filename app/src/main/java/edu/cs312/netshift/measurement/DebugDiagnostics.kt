@@ -5,8 +5,8 @@ import okhttp3.Response
 
 /**
  * Debug-only switch for capturing the response headers and a short body slice of a rejected download.
- * It stays false unless debug code sets it (the src/debug harness does); release builds never enable it,
- * so nothing is captured or shown there. Cookies are redacted; the body slice is at most 200 printable chars.
+ * It stays false by default; tests may enable it to verify diagnostic capture. Cookies are redacted,
+ * and the body slice is at most 200 printable characters.
  */
 object DebugDiagnostics {
     @Volatile var enabled = false

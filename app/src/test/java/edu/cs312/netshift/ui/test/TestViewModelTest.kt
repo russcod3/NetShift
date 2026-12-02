@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -171,6 +172,102 @@ class TestViewModelTest {
             assertFalse(phase.name, vm.uiState.value.showCompletionDialog)
             vm.viewModelScope.cancel()
         }
+    }
+
+    @Test fun testAgainRepeatsTheSameTransportAndLocation() = runTest(dispatcher) {
+        val engine = MutableStateFlow(MeasurementState())
+        val requests = mutableListOf<Pair<TestTransport, String>>()
+        val vm = viewModel(engine = engine, start = { transport, location ->
+            requests += transport to location
+            StartResult.Started("run-${requests.size}")
+        })
+        advanceUntilIdle()
+        vm.updateLocation("Library")
+        vm.requestStart()
+        advanceUntilIdle()
+        engine.value = MeasurementState(phase = MeasurementPhase.COMPLETE, testId = "run-1")
+        advanceUntilIdle()
+
+        vm.dismissCompletionDialog()
+        vm.requestStart()
+        advanceUntilIdle()
+
+        assertEquals(listOf(TestTransport.WIFI to "Library", TestTransport.WIFI to "Library"), requests)
+        assertEquals("run-2", vm.uiState.value.measurement.testId)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test fun anotherTestClosesEveryTerminalResultAndRequiresANewLocation() = runTest(dispatcher) {
+        for (phase in listOf(MeasurementPhase.COMPLETE, MeasurementPhase.PARTIAL, MeasurementPhase.CANCELLED, MeasurementPhase.FAILED)) {
+            val engine = MutableStateFlow(MeasurementState())
+            val previousResult = MutableStateFlow<TestResultEntity?>(TestResultEntity(
+                id = "run-1", startedAtEpochMs = 1L, requestedTransport = "CELLULAR",
+                locationName = "Library", status = phase.name,
+            ))
+            val requests = mutableListOf<Pair<TestTransport, String>>()
+            val vm = TestViewModel(engine, { transport, location ->
+                requests += transport to location
+                StartResult.Started("run-${requests.size}")
+            }, {}, { true }, { id -> if (id == "run-1") previousResult else flowOf(null) },
+                MutableStateFlow(NetworkSnapshot(isMetered = false)))
+            advanceUntilIdle()
+            vm.selectTransport(TestTransport.CELLULAR)
+            vm.updateLocation("Library")
+            vm.requestStart()
+            vm.confirmStart()
+            advanceUntilIdle()
+            engine.value = MeasurementState(phase = phase, testId = "run-1")
+            advanceUntilIdle()
+            assertEquals("run-1", vm.uiState.value.result?.id)
+
+            vm.prepareAnotherTest()
+            advanceUntilIdle()
+
+            assertEquals(MeasurementPhase.IDLE, vm.uiState.value.measurement.phase)
+            assertEquals(null, vm.uiState.value.measurement.testId)
+            assertEquals(null, vm.uiState.value.result)
+            assertEquals("", vm.uiState.value.locationName)
+            assertEquals(TestTransport.CELLULAR, vm.uiState.value.selectedTransport)
+            assertFalse(vm.uiState.value.showCompletionDialog)
+            assertFalse(vm.uiState.value.showDataConfirmation)
+            assertEquals(1, requests.size)
+
+            engine.value = engine.value.copy(downloadBytes = 18_000_000)
+            previousResult.value = previousResult.value?.copy(downloadMbps = 12.4)
+            advanceUntilIdle()
+            assertEquals(MeasurementPhase.IDLE, vm.uiState.value.measurement.phase)
+            assertEquals(null, vm.uiState.value.result)
+
+            vm.requestStart()
+            advanceUntilIdle()
+            assertEquals(1, requests.size)
+            assertTrue(vm.uiState.value.message!!.contains("location name"))
+            vm.updateLocation("Classroom")
+            vm.requestStart()
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.showDataConfirmation)
+            assertEquals(1, requests.size)
+            vm.confirmStart()
+            advanceUntilIdle()
+            assertEquals(TestTransport.CELLULAR to "Classroom", requests.last())
+            assertEquals(2, requests.size)
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test fun preparingAnotherTestDoesNotInterruptAnActiveRun() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.updateLocation("Library")
+        vm.requestStart()
+        advanceUntilIdle()
+
+        vm.prepareAnotherTest()
+
+        assertTrue(vm.uiState.value.isRunning)
+        assertEquals("wifi-1", vm.uiState.value.measurement.testId)
+        assertEquals("Library", vm.uiState.value.locationName)
+        vm.viewModelScope.cancel()
     }
 
     private fun viewModel(

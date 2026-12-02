@@ -17,9 +17,9 @@ class TestRepository(private val dao: TestResultDao) {
         dao.observeCompleteForCompare(MeasurementConfig.PROFILE_ID)
             .map { rows -> rows.filter(CompareModel::isEligible) }
 
-    /** Latest eligible Wi-Fi/mobile pair per location, ready for the paired charts. */
+    /** Latest completed Wi-Fi/mobile pair per location. Metrics may be unavailable for sparse runs. */
     fun observeComparisons(): Flow<List<LocationComparison>> =
-        observeComparable().map(CompareModel::latestPairs)
+        dao.observeCompleteForCompare(MeasurementConfig.PROFILE_ID).map(CompareModel::latestPairs)
 
     /** Oldest-to-newest series (at most [limit] points) for the history line chart of one transport. */
     fun observeHistorySeries(transport: String, limit: Int = 50): Flow<List<TestResultEntity>> =

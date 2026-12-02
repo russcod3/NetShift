@@ -11,12 +11,12 @@ Implemented
 - Bottom navigation with sampled Riff 32 stretch/overshoot, animated foreground contrast, and large-text sizing.
 - History cards with actual saved metrics; rounded comparison prompt; real comparison charts using TestRepository.observeComparisons().
 - Testing dashboard has a download speedometer, live HTTP response time/jitter/check cards, connection/server metadata and a persistent Cancel action. The gauge expands its scale above 100 Mbps. Large text stacks the cards vertically.
-- A moving pointer follows the measured Mbps. The final meter and its readings remain visible after completion, cancellation or failure; completion stops the progress animation. Settings for another test do not relabel the previous measurement.
+- A moving pointer follows the measured Mbps. The final meter and its readings remain visible after completion, cancellation or failure; completion stops the progress animation. Run another test sits below Test again, closes the previous result and opens setup with a blank, focused location field.
 - Successful completion shows an Okay-dismissed popup once per run. The persistent bottom action changes to Test again after testing, starts a new run with the selected settings and still requires mobile/metered confirmation. Failed, partial and cancelled runs do not announce success.
 - The completion popup uses Riff 23's original 100-piece confetti burst, violet/gold disc, check reveal and shock rings. It plays once and holds success; system-disabled animations use a static check. Native assets preload during testing. Sources and import scripts are in design/confetti/.
 - Actual Wi-Fi/mobile default-network changes show an Okay-dismissed dialog. Startup and repeated metadata updates do not trigger a dialog.
 - Every bottom-tab tap opens its main view and resets transient display state while retaining the test ViewModel and its measurement.
-- Welcome appears on every launch/return. The first-run Get started action is persisted; later welcomes continue automatically after 1.6 seconds and keep the current tab underneath.
+- Welcome appears on fresh launches. Returning from recent apps keeps the current screen. The first-run Get started action is persisted; later launch welcomes continue automatically after 1.6 seconds.
 - Verdict rules v2 support a conservative estimate for verified full-cap short downloads, with a visible confidence note. Older saved results use their original evidence when displayed under the new rules; stored measurements are unchanged.
 - Live download speed uses the cumulative received bytes and response-body reading duration from the measurement engine; readings remain provisional until completion. Stage progress still uses completed checks or received bytes, with indeterminate acquisition/warm-up/saving.
 - Animated result values and expandable activity verdicts.
@@ -64,7 +64,7 @@ Review on your phone
 
 Scope
 - Measurement algorithms, traffic limits and activity tier thresholds are unchanged. Verdict eligibility now allows a qualified full-cap short-download estimate under version 2; automatic speed-comparison eligibility is unchanged.
-- Both original launcher entries are preserved. Open NetShift for the new UI; the separate NetShift DEBUG entry remains a development tool.
+- The temporary NetShift DEBUG launcher has been removed; open NetShift for the main interface.
 - Handoff tracking remains unavailable until its backend/service is implemented. Its UI does not imply that tracking is active.
 - Source and artwork are maintained on enhanced-ui. Generated APKs, emulator state and local build caches remain outside version control.
 - Emulator fixtures use test-only measurements and do not insert fake history into the app.

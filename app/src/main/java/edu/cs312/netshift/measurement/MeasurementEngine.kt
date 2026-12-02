@@ -134,8 +134,6 @@ class MeasurementEngine(
         return true
     }
 
-    // ---- execution ----
-
     private suspend fun execute(run: Run) {
         try {
             runMeasurement(run)
@@ -147,7 +145,6 @@ class MeasurementEngine(
     }
 
     private suspend fun runMeasurement(run: Run) {
-        // 1. Acquire the selected network.
         val acquisition = leaseProvider.acquire(
             run.transport,
             minOf(profile.acquisitionTimeoutMs, remainingMs(run)),
@@ -191,7 +188,6 @@ class MeasurementEngine(
             return finish(run, TestStatus.FAILED, reasonOr(lease, FailureReason.ENDPOINT_UNREACHABLE))
         }
 
-        // 3. Twenty timed probes.
         setPhase(run, MeasurementPhase.PROBING)
         try {
             probeRunner.runProbes(
@@ -301,8 +297,6 @@ class MeasurementEngine(
         }
     }
 
-    // ---- finishing ----
-
     /** First caller wins; every later call (late response, watchdog after completion, cancel) is ignored. */
     private fun finish(run: Run, status: String, failureReason: String?) {
         if (!run.finished.compareAndSet(false, true)) return
@@ -352,8 +346,6 @@ class MeasurementEngine(
         unsaved.add(entity)
         false
     }
-
-    // ---- helpers ----
 
     private fun remainingMs(run: Run): Long = ((run.deadlineNs - clock.nowNs()) / 1_000_000L).coerceAtLeast(0)
 

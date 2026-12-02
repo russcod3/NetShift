@@ -10,7 +10,6 @@ import kotlin.math.abs
 /** One metric for both transports. Null means unavailable, never zero. */
 data class MetricPair(val wifi: Double?, val cellular: Double?)
 
-/** A side-by-side Wi-Fi vs mobile data comparison for one location, ready for the four paired charts. */
 data class LocationComparison(
     val locationKey: String,
     val locationName: String,
@@ -32,11 +31,6 @@ object CompareModel {
 
     private val validStops = setOf(StopReason.EOF, StopReason.BYTE_LIMIT, StopReason.TIME_LIMIT)
 
-    /**
-     * Automatic-comparison eligibility (PLAN.md 8.2): COMPLETE, a full 20-attempt probe phase with enough
-     * successes and adjacent pairs, a download body interval of at least 1 s, and no endpoint/IO/network error.
-     * Ineligible rows stay in history; they are only excluded here.
-     */
     fun isEligible(t: TestResultEntity): Boolean =
         t.status == TestStatus.COMPLETE &&
             t.failureReason == null &&
@@ -49,13 +43,19 @@ object CompareModel {
             (t.downloadBodyDurationMs ?: 0.0) >= MeasurementConfig.MIN_DOWNLOAD_BODY_MS &&
             t.downloadStopReason in validStops
 
+    /** A completed reading can be selected in Compare even when some measurements are unavailable. */
+    fun isCompletedForComparison(t: TestResultEntity): Boolean =
+        t.status == TestStatus.COMPLETE &&
+            t.failureReason == null &&
+            (t.measuredTransport == TransportKey.WIFI || t.measuredTransport == TransportKey.CELLULAR)
+
     /**
-     * For each (normalized location, profile) with both transports, picks the most recent eligible pair
+     * For each (normalized location, profile) with both transports, picks the most recent completed pair
      * within PREFERRED_GAP_MS; if none is that close, the newest of each transport, flagged as not close.
      * Different locations or profiles are never paired.
      */
     fun latestPairs(tests: List<TestResultEntity>): List<LocationComparison> =
-        tests.filter(::isEligible)
+        tests.filter(::isCompletedForComparison)
             .groupBy { it.locationKey to it.profileId }
             .mapNotNull { (_, group) ->
                 val wifi = group.filter { it.measuredTransport == TransportKey.WIFI }

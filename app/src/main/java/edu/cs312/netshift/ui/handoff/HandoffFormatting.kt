@@ -5,6 +5,7 @@ import edu.cs312.netshift.measurement.TrackingState
 import edu.cs312.netshift.model.HandoffKind
 import edu.cs312.netshift.model.HandoffStatus
 import edu.cs312.netshift.model.NetworkTransport
+import org.json.JSONArray
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -17,11 +18,9 @@ import java.util.Locale
 
 const val UNAVAILABLE_TEXT = "Unavailable"
 
-/** Display name for a stored transport value; unknown or missing values fall back to a neutral label. */
 fun transportLabel(stored: String?): String =
     NetworkTransport.entries.firstOrNull { it.name == stored }?.displayName ?: "Unknown network"
 
-/** Readable event title from the kind plus transports, e.g. "Wi-Fi to Mobile data". */
 fun handoffTitle(kind: String, fromTransport: String?, toTransport: String?): String = when (kind) {
     HandoffKind.HANDOFF ->
         if (isKnownTransport(fromTransport) && isKnownTransport(toTransport)) {
@@ -40,7 +39,6 @@ fun handoffTitle(event: HandoffEventEntity): String = handoffTitle(event.kind, e
 
 private fun isKnownTransport(stored: String?) = NetworkTransport.entries.any { it.name == stored }
 
-/** "Wi-Fi → Offline" style line, shown for events whose title does not already name both transports. */
 fun transportSummary(event: HandoffEventEntity): String? =
     if (event.kind == HandoffKind.HANDOFF) null
     else "${transportLabel(event.fromTransport)} → ${transportLabel(event.toTransport)}"
@@ -57,6 +55,24 @@ fun formatIp(ip: String?): String = ip?.takeIf { it.isNotBlank() } ?: UNAVAILABL
 
 fun formatIpChange(from: String?, to: String?): String = "${formatIp(from)} → ${formatIp(to)}"
 
+fun formatEventIpChange(event: HandoffEventEntity): String {
+    if (event.kind != HandoffKind.IP_CHANGE) return formatIpChange(event.fromPrimaryIp, event.toPrimaryIp)
+    val before = parseIpAddresses(event.fromIpAddressesJson).ifEmpty { listOf(formatIp(event.fromPrimaryIp)) }
+    val after = parseIpAddresses(event.toIpAddressesJson).ifEmpty { listOf(formatIp(event.toPrimaryIp)) }
+    return "Before: ${before.joinToString(", ")}\nAfter: ${after.joinToString(", ")}"
+}
+
+private fun parseIpAddresses(json: String?): List<String> {
+    if (json.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(json)
+        (0 until array.length()).mapNotNull { index ->
+            array.optString(index).takeIf { it.isNotBlank() && it != "null" }
+        }
+    }
+        .getOrDefault(emptyList())
+}
+
 /**
  * Offline gap text, or null when there is nothing to show (null or not greater than zero).
  * This is the callback-observed route gap, not a packet-level outage.
@@ -71,7 +87,12 @@ fun formatGap(routeGapMs: Long?): String? {
     }
 }
 
-fun gapLine(routeGapMs: Long?): String? = formatGap(routeGapMs)?.let { "Offline gap: $it" }
+fun gapLine(routeGapMs: Long?): String? = formatGap(routeGapMs)?.let { "Time without a default network: $it" }
+
+fun handoffStatusExplanation(event: HandoffEventEntity): String? =
+    if (event.status == HandoffStatus.SESSION_ENDED && event.kind == HandoffKind.DISCONNECT) {
+        "Tracking ended before a return network was recorded."
+    } else null
 
 /** Remaining time as m:ss, rounded up to whole seconds and never negative. */
 fun formatCountdown(remainingMs: Long): String {
@@ -81,14 +102,12 @@ fun formatCountdown(remainingMs: Long): String {
 
 fun remainingMs(endsAtEpochMs: Long, nowEpochMs: Long): Long = (endsAtEpochMs - nowEpochMs).coerceAtLeast(0L)
 
-/** Timestamp with seconds, so changes a few seconds apart stay distinguishable. */
 fun formatEventTime(
     epochMs: Long,
     zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
 ): String = DateTimeFormatter.ofPattern("MMM d, h:mm:ss a", locale).withZone(zone).format(Instant.ofEpochMilli(epochMs))
 
-/** One row of the log list: a session header or an event. Newest first. */
 sealed interface LogItem {
     val key: String
 
@@ -120,7 +139,6 @@ fun buildLogItems(events: List<HandoffEventEntity>, tracking: TrackingState): Li
         var end = index
         while (end < events.size && events[end].sessionId == sessionId) end++
         val run = events.subList(index, end)
-        // The run is newest first, so its oldest event is last.
         val oldestInRun = run.minOf { it.detectedAtEpochMs }
         items += LogItem.Header(
             sessionId = sessionId,
@@ -138,12 +156,16 @@ fun sessionHeaderLabel(header: LogItem.Header, format: (Long) -> String = ::form
     if (header.startedAtEpochMs != null) "Session started ${format(header.startedAtEpochMs)}"
     else "Session · first change ${format(header.firstShownEventAtEpochMs)}"
 
-/** Spoken description for one event row. */
 fun eventDescription(event: HandoffEventEntity, format: (Long) -> String = ::formatEventTime): String = buildString {
     append(handoffTitle(event)).append(". ")
     append(format(event.detectedAtEpochMs)).append(". ")
-    append("IP address before ${formatIp(event.fromPrimaryIp)}, after ${formatIp(event.toPrimaryIp)}. ")
+    if (event.kind == HandoffKind.IP_CHANGE) {
+        append("IP address lists changed. ${formatEventIpChange(event)}. ")
+    } else {
+        append("IP address before ${formatIp(event.fromPrimaryIp)}, after ${formatIp(event.toPrimaryIp)}. ")
+    }
     gapLine(event.routeGapMs)?.let { append(it).append(". ") }
+    handoffStatusExplanation(event)?.let { append(it).append(". ") }
     append("Status: ").append(handoffStatusLabel(event.status))
 }
 
