@@ -90,7 +90,6 @@ fun HandoffLogScreen(
     )
 }
 
-/** Stateless content so UI tests can drive it with fixtures and no service or permission prompt. */
 @Composable
 fun HandoffLogContent(
     events: List<HandoffEventEntity>,
@@ -102,7 +101,6 @@ fun HandoffLogContent(
     onClearLog: () -> Unit = {},
 ) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    // Ticks once per second, only while tracking and while the screen is at least STARTED.
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state, lifecycle) {

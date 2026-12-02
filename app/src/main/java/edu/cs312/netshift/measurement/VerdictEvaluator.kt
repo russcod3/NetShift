@@ -5,7 +5,6 @@ import edu.cs312.netshift.model.QualityFlag
 import edu.cs312.netshift.model.StopReason
 import java.util.Locale
 
-/** Inputs copied from a completed measurement; this type has no Android or Room dependency. */
 data class VerdictInput(
     val completed: Boolean,
     val probeCountPlanned: Int,

@@ -147,7 +147,6 @@ private fun DownloadGauge(state: MeasurementState, accent: Color, modifier: Modi
             val radius = size.width * if (largeText) .43f else .35f
             val topLeft = Offset(center.x - radius, center.y - radius)
             val arcSize = Size(radius * 2, radius * 2)
-            // A quiet network grid adds depth without competing with the readings.
             val spacing = 12.dp.toPx()
             for (column in -9..9) for (row in -7..7) {
                 val x = column * spacing

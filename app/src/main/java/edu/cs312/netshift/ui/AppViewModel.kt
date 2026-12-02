@@ -41,7 +41,6 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     fun clearHandoffLog() { viewModelScope.launch { container.handoffRepository.clear() } }
     fun dismissConnectionNotice() { _connectionNotice.value = null }
     fun finishWelcome() { showWelcome = false }
-    fun presentWelcome() { showWelcome = true }
 
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {

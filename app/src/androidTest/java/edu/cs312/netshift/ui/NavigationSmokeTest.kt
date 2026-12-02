@@ -61,15 +61,17 @@ class NavigationSmokeTest {
         compose.onNodeWithText("Handoff log").assertIsDisplayed()
     }
 
-    @Test fun reopeningShowsWelcomeWithoutRepeatingGetStartedOrLosingTheCurrentTab() {
+    @Test fun resumingKeepsTheCurrentTabWithoutShowingWelcomeAgain() {
         enterMain()
         compose.onNodeWithText("History").performClick()
         compose.onNodeWithText("Test history").assertIsDisplayed()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.onNodeWithText("Welcome to\nNetShift").assertIsDisplayed()
+        compose.onNodeWithText("Welcome to\nNetShift").assertDoesNotExist()
         compose.onNodeWithText("Get started").assertDoesNotExist()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Test history").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Test history").assertIsDisplayed()
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Welcome to\nNetShift").assertDoesNotExist()
         compose.onNodeWithText("Test history").assertIsDisplayed()
     }
 }

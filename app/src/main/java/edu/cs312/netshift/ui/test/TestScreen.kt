@@ -13,6 +13,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -53,6 +56,7 @@ import edu.cs312.netshift.ui.components.preloadCompletionBurst
 fun TestScreen(viewModel: TestViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showDetails by remember { mutableStateOf(false) }
+    var focusLocation by remember { mutableStateOf(false) }
     val message = state.message
     val result = state.result
     val focus = LocalFocusManager.current
@@ -66,7 +70,8 @@ fun TestScreen(viewModel: TestViewModel) {
         Box(Modifier.weight(1f)) {
             ScreenPage("Test your connection", "A clearer picture of the network around you.") {
                 if (!showDashboard) {
-                    TestConfiguration(state, viewModel::selectTransport, viewModel::updateLocation) { focus.clearFocus() }
+                    TestConfiguration(state, viewModel::selectTransport, viewModel::updateLocation,
+                        focusLocation = focusLocation) { focus.clearFocus() }
                 }
 
                 if (showDashboard) {
@@ -91,24 +96,32 @@ fun TestScreen(viewModel: TestViewModel) {
                     )
                 }
 
-                if (state.measurement.isTerminal) {
-                    Text("Run another test", style = MaterialTheme.typography.titleLarge)
-                    Text("Keep these settings or change them, then tap Test again.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TestConfiguration(state, viewModel::selectTransport, viewModel::updateLocation) { focus.clearFocus() }
-                }
-
             }
         }
-        Button(
-            onClick = { focus.clearFocus(); if (state.isRunning) viewModel.cancel() else viewModel.requestStart() },
-            enabled = state.isRunning || (!state.isStarting && state.locationName.isNotBlank()),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).heightIn(min = 54.dp),
-        ) { Text(when {
-            state.isRunning -> "Cancel test"
-            state.measurement.isTerminal -> "Test again"
-            else -> "Start test"
-        }) }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = { focus.clearFocus(); if (state.isRunning) viewModel.cancel() else viewModel.requestStart() },
+                enabled = state.isRunning || (!state.isStarting && state.locationName.isNotBlank()),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            ) { Text(when {
+                state.isRunning -> "Cancel test"
+                state.measurement.isTerminal -> "Test again"
+                else -> "Start test"
+            }) }
+            if (state.measurement.isTerminal) {
+                OutlinedButton(
+                    onClick = {
+                        showDetails = false
+                        viewModel.prepareAnotherTest()
+                        focusLocation = true
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text("Run another test") }
+            }
+        }
     }
 
     if (state.showCompletionDialog && !state.showDataConfirmation) {
@@ -133,8 +146,17 @@ private fun TestConfiguration(
     state: TestUiState,
     onTransport: (TestTransport) -> Unit,
     onLocation: (String) -> Unit,
+    focusLocation: Boolean = false,
     onDone: () -> Unit,
 ) {
+    val locationFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusLocation) {
+        if (focusLocation) {
+            locationFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FilterChip(selected = state.selectedTransport == TestTransport.WIFI,
             onClick = { onTransport(TestTransport.WIFI) }, label = { Text("Wi-Fi") })
@@ -146,7 +168,8 @@ private fun TestConfiguration(
         label = { Text("Location name") }, placeholder = { Text("Home, library, classroom…") },
         supportingText = { Text("Used to find this result in History.") }, singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone() }), modifier = Modifier.fillMaxWidth(),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        modifier = Modifier.fillMaxWidth().focusRequester(locationFocus),
     )
     networkCard(state.network.transport, state.network.isValidated, state.network.isMetered)
 }

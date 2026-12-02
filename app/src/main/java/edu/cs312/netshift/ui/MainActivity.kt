@@ -42,11 +42,6 @@ class MainActivity : ComponentActivity() {
         AppViewModel.factory((application as NetShiftApplication).container)
     }
 
-    override fun onRestart() {
-        super.onRestart()
-        appViewModel.presentWelcome()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

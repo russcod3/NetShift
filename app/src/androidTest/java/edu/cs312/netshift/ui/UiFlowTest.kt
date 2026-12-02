@@ -209,25 +209,70 @@ class UiFlowTest {
         compose.mainClock.advanceTimeBy(5_000)
         compose.onNodeWithText("TEST COMPLETE").assertIsDisplayed()
         compose.onNodeWithText("Okay").assertDoesNotExist()
-        compose.runOnIdle {
-            vm.updateLocation("Elsewhere")
-            vm.selectTransport(TestTransport.CELLULAR)
-        }
-        compose.onNodeWithText("Library").assertIsDisplayed()
-        compose.runOnIdle {
-            assertEquals("Library", vm.uiState.value.testedLocationName)
-            assertEquals(TestTransport.WIFI, vm.uiState.value.testedTransport)
-        }
+        compose.onNodeWithText("Location name").assertDoesNotExist()
+        compose.onNodeWithText("Run another test").assertIsDisplayed()
         compose.onNodeWithText("Test again").performClick()
-        compose.onNodeWithText("Use mobile data?").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(1, starts) }
-        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Use mobile data?").assertDoesNotExist()
         compose.onNodeWithText("Cancel test").assertIsDisplayed()
         compose.onNodeWithText("TEST COMPLETE").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(2, starts)
-            assertEquals("Elsewhere", vm.uiState.value.testedLocationName)
-            assertEquals(TestTransport.CELLULAR, vm.uiState.value.testedTransport)
+            assertEquals("Library", vm.uiState.value.testedLocationName)
+            assertEquals(TestTransport.WIFI, vm.uiState.value.testedTransport)
+        }
+    }
+
+    @Test fun runAnotherTestClosesTheResultAndFocusesANewLocation() {
+        val engine = MutableStateFlow(MeasurementState())
+        var starts = 0
+        var requestedLocation = ""
+        var requestedTransport = TestTransport.WIFI
+        val vm = TestViewModel(engine, { transport, location ->
+            starts++
+            requestedLocation = location
+            requestedTransport = transport
+            val id = "run-$starts"
+            engine.value = MeasurementState(phase = MeasurementPhase.ACQUIRING, testId = id)
+            StartResult.Started(id)
+        }, {}, { true }, { id -> flowOf(if (id == "run-1") row(id, "WIFI") else null) },
+            MutableStateFlow(NetworkSnapshot(transport = NetworkTransport.WIFI, isValidated = true, isMetered = false)))
+        compose.setContent { NetShiftTheme(true) { TestScreen(vm) } }
+        compose.onNodeWithText("Location name").performTextInput("Library")
+        compose.onNodeWithText("Start test").performClick()
+        compose.runOnIdle { engine.value = engine.value.copy(phase = MeasurementPhase.COMPLETE) }
+        compose.onNodeWithText("Okay").performClick()
+        compose.onNodeWithText("Location name").assertDoesNotExist()
+        compose.onNodeWithText("Saved to History").performScrollTo().assertIsDisplayed()
+        val repeatBounds = compose.onNodeWithText("Test again").fetchSemanticsNode().boundsInRoot
+        val anotherBounds = compose.onNodeWithText("Run another test").fetchSemanticsNode().boundsInRoot
+        assertTrue(anotherBounds.top >= repeatBounds.bottom)
+        screenshot("test-result-actions")
+
+        compose.onNodeWithText("Run another test").performClick()
+
+        compose.onNodeWithContentDescription("Download speed gauge").assertDoesNotExist()
+        compose.onNodeWithText("Saved to History").assertDoesNotExist()
+        compose.onNodeWithText("Technical details").assertDoesNotExist()
+        compose.onNodeWithText("Test again").assertDoesNotExist()
+        compose.onNodeWithText("Run another test").assertDoesNotExist()
+        compose.onNodeWithText("Location name").assertIsFocused().assert(
+            SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.EditableText,
+                androidx.compose.ui.text.AnnotatedString("")))
+        compose.onNodeWithText("Start test").assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(1, starts) }
+        screenshot("test-new-location")
+
+        compose.onNodeWithText("Location name").performTextInput("Classroom")
+        compose.onNodeWithText("Mobile data").performScrollTo().performClick()
+        compose.onNodeWithText("Start test").performClick()
+        compose.onNodeWithText("Use mobile data?").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, starts) }
+        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("Cancel test").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(2, starts)
+            assertEquals("Classroom", requestedLocation)
+            assertEquals(TestTransport.CELLULAR, requestedTransport)
         }
     }
 

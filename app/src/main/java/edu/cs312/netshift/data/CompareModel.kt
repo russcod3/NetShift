@@ -10,7 +10,6 @@ import kotlin.math.abs
 /** One metric for both transports. Null means unavailable, never zero. */
 data class MetricPair(val wifi: Double?, val cellular: Double?)
 
-/** A side-by-side Wi-Fi vs mobile data comparison for one location, ready for the four paired charts. */
 data class LocationComparison(
     val locationKey: String,
     val locationName: String,
@@ -32,7 +31,6 @@ object CompareModel {
 
     private val validStops = setOf(StopReason.EOF, StopReason.BYTE_LIMIT, StopReason.TIME_LIMIT)
 
-    /** Whether a completed run has enough evidence for the history trend chart. */
     fun isEligible(t: TestResultEntity): Boolean =
         t.status == TestStatus.COMPLETE &&
             t.failureReason == null &&

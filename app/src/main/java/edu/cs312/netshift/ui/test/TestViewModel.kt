@@ -77,6 +77,12 @@ class TestViewModel(
         _uiState.update { it.copy(locationName = value.take(60), message = null) }
     }
 
+    fun prepareAnotherTest() {
+        val current = _uiState.value
+        if (current.isRunning || !current.measurement.isTerminal) return
+        _uiState.value = TestUiState(selectedTransport = current.selectedTransport, network = current.network)
+    }
+
     fun requestStart() {
         val current = _uiState.value
         if (current.isRunning) return
